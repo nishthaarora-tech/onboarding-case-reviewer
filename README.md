@@ -297,4 +297,6 @@ React, Node.js, TypeScript and the two autonomy modes were set by the task. Smal
 code were made by Claude Code.
 
 **What I checked myself.** I ran the first version, before any agents were built, and checked that
-the server and page connect.
+the server and page connect. Later I ran five sample cases in the full app, in exception-only mode.
+The clean customer was approved automatically. The identity mismatch, political exposure, sanctions
+hit and agent failure cases went to a person.
