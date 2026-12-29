@@ -38,10 +38,8 @@ export class NotFoundError extends Error {}
 export class ConflictError extends Error {}
 export class ReasonRequiredError extends Error {}
 
-const ACTION_FOR = { approve: 'open_account', reject: 'decline_application' } as const satisfies Record<
-  Decision['outcome'],
-  Action
->;
+/** How often to try to hand a review to a person if the database cannot be written to. */
+const HAND_OVER_ATTEMPTS = 5;
 
 interface Dependencies {
   readonly db: DatabaseSync;
@@ -123,13 +121,23 @@ export class Orchestrator {
     } catch (error) {
       // Not an agent failure but a fault in our own code: a person takes over.
       console.error('Review stopped by an unexpected error:', error);
+      await this.#keepTryingToHandOver(progress.id);
+    }
+  }
+
+  async #keepTryingToHandOver(id: string): Promise<void> {
+    const { retryDelayMs = 200 } = this.#deps;
+    for (let attempt = 1; attempt <= HAND_OVER_ATTEMPTS; attempt += 1) {
       try {
-        this.#handToPerson(progress.id, 'An unexpected error stopped this review.');
-      } catch (secondError) {
-        // The review stays unfinished, and is handed over the next time the app starts.
-        console.error('The review could not be handed to a person:', secondError);
+        this.#handToPerson(id, 'An unexpected error stopped this review.');
+        return;
+      } catch (error) {
+        // For example, another program is holding the database file.
+        console.error(`Handing over the review failed, attempt ${attempt}:`, error);
+        await sleep(retryDelayMs * 5 * attempt);
       }
     }
+    // The review stays unfinished, and is handed over the next time the app starts.
   }
 
   /** Three specialists side by side, then the Recommendation agent if all three answered. */
@@ -229,7 +237,7 @@ export class Orchestrator {
         confidence,
         minConfidence: settings.minAutoApproveConfidence,
         failedAgents: progress.failedAgents,
-        rejectedBefore: reviews.rejectedByPerson(progress.case.id),
+        earlierRejection: reviews.lastRejection(progress.case.id),
       });
       const recommendation: Recommendation = {
         aiOutcome,
@@ -266,8 +274,9 @@ export class Orchestrator {
     const { db, reviews } = this.#deps;
     const review = reviews.get(id);
     if (!review) throw new NotFoundError('There is no such review');
+    if (review.state === 'completed') throw new ConflictError('This review already has a decision');
     if (review.state !== 'awaiting_human' || !review.recommendation) {
-      throw new ConflictError('This review is not waiting for a decision');
+      throw new ConflictError('This review is not ready for a decision yet');
     }
     const { finalOutcome } = review.recommendation;
     const reason = input.reason.trim();
@@ -305,14 +314,21 @@ export class Orchestrator {
       differsFromRecommendation: needsReason(recommended, decision.outcome),
       reason: decision.reason,
     });
-    const action = ACTION_FOR[decision.outcome];
-    if (action === 'open_account' && reviews.accountIsOpen(review.case.id)) {
-      this.#audit(review, 'system', 'action_skipped', { action, why: 'The account is already open' });
+    const action = this.#actionFor(review.case.id, decision.outcome);
+    if (action === null) {
+      this.#audit(review, 'system', 'action_skipped', { why: 'The account is already open' });
     } else {
       reviews.saveAction(review.id, action, this.#now().toISOString());
       this.#audit(review, 'system', 'action_executed', { action, simulated: true });
     }
     this.#moveTo(review, 'completed');
+  }
+
+  /** A finished case can be reviewed again, so its account may already be open. */
+  #actionFor(caseId: string, outcome: Decision['outcome']): Action | null {
+    const isOpen = this.#deps.reviews.accountIsOpen(caseId);
+    if (outcome === 'approve') return isOpen ? null : 'open_account';
+    return isOpen ? 'close_account' : 'decline_application';
   }
 
   /** After a crash or restart: unfinished reviews go to a person instead of being lost. */

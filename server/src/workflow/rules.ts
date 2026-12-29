@@ -12,6 +12,11 @@ import {
   unreadableDocuments,
 } from '@onboarding/shared';
 
+export interface EarlierRejection {
+  readonly reviewerName: string;
+  readonly reason: string | null;
+}
+
 export interface RuleInput {
   readonly data: CaseData;
   /** The review date, such as 2026-12-29. */
@@ -21,8 +26,8 @@ export interface RuleInput {
   readonly confidence: number | null;
   readonly minConfidence: number;
   readonly failedAgents: readonly AgentName[];
-  /** True if a person has rejected this case in an earlier review. */
-  readonly rejectedBefore: boolean;
+  /** Set if a person rejected this case in an earlier review. */
+  readonly earlierRejection: EarlierRejection | null;
 }
 
 interface Rule {
@@ -96,8 +101,11 @@ const RULES: readonly Rule[] = [
   },
   {
     id: 'rejected_before',
-    check: ({ rejectedBefore }) =>
-      rejectedBefore ? 'A person rejected this case in an earlier review.' : null,
+    check: ({ earlierRejection: earlier }) => {
+      if (!earlier) return null;
+      const reason = earlier.reason === null ? '' : ` Reason: ${earlier.reason}`;
+      return `${earlier.reviewerName} rejected this case in an earlier review.${reason}`;
+    },
   },
   {
     id: 'agent_failed',

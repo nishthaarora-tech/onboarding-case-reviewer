@@ -8,8 +8,8 @@ export function Problem({ error }: { error: unknown }) {
       <p>{error instanceof Error ? error.message : 'Something went wrong'}</p>
       {details.length > 0 && (
         <ul>
-          {details.map((detail) => (
-            <li key={detail}>{detail}</li>
+          {details.map((detail, index) => (
+            <li key={index}>{detail}</li>
           ))}
         </ul>
       )}

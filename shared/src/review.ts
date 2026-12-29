@@ -60,7 +60,7 @@ export const reviewerDecisionSchema = z.strictObject({
 });
 export type ReviewerDecision = z.infer<typeof reviewerDecisionSchema>;
 
-export const actionSchema = z.enum(['open_account', 'decline_application']);
+export const actionSchema = z.enum(['open_account', 'decline_application', 'close_account']);
 export type Action = z.infer<typeof actionSchema>;
 
 export const auditEntrySchema = z.strictObject({

@@ -12,15 +12,28 @@ import {
 } from '@onboarding/shared';
 import type { z } from 'zod';
 
+/** How long to wait before trying again when the server cannot be reached. */
+export const RETRY_MS = 1500;
+
 /** A problem worth showing to the user, with one line per detail. */
 export class ApiError extends Error {
   readonly details: string[];
+  /** The HTTP status, or null if the server did not answer. */
+  readonly status: number | null;
 
-  constructor(message: string, details: string[] = []) {
+  constructor(message: string, status: number | null = null, details: string[] = []) {
     super(message);
+    this.status = status;
     this.details = details;
   }
 }
+
+export const isNotFound = (error: unknown): boolean =>
+  error instanceof ApiError && error.status === 404;
+
+/** Someone else, or another tab, changed the review first. */
+export const isConflict = (error: unknown): boolean =>
+  error instanceof ApiError && error.status === 409;
 
 /** Checks every answer against the shared types before the page uses it. */
 async function request<T>(schema: z.ZodType<T>, path: string, body?: string): Promise<T> {
@@ -39,7 +52,7 @@ async function request<T>(schema: z.ZodType<T>, path: string, body?: string): Pr
   if (!response.ok) {
     const problem = apiErrorSchema.safeParse(json);
     throw problem.success
-      ? new ApiError(problem.data.error, problem.data.details)
+      ? new ApiError(problem.data.error, response.status, problem.data.details)
       : new ApiError('Cannot reach the server. Is it running?');
   }
   const result = schema.safeParse(json);

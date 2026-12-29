@@ -79,7 +79,8 @@ CREATE TABLE decisions (
   -- Deciding differently from the recommendation needs a reason.
   CHECK (outcome = recommended_outcome
          OR length(trim(coalesce(reason, ''), char(9, 10, 13, 32))) > 0)
-) STRICT;
+  -- Without a hidden row number, there is no second way to point at a row and replace it.
+) STRICT, WITHOUT ROWID;
 
 CREATE TRIGGER system_decides_only_when_allowed BEFORE INSERT ON decisions
 WHEN NEW.decided_by = 'system' AND NOT EXISTS (
@@ -109,9 +110,10 @@ END;
 -- What was carried out. It needs a decision first, and can only happen once per run.
 CREATE TABLE actions (
   run_id      TEXT PRIMARY KEY REFERENCES decisions (run_id),
-  action      TEXT NOT NULL CHECK (action IN ('open_account', 'decline_application')),
+  action      TEXT NOT NULL CHECK (action IN
+    ('open_account', 'decline_application', 'close_account')),
   executed_at TEXT NOT NULL
-) STRICT;
+) STRICT, WITHOUT ROWID;
 
 CREATE TRIGGER actions_match_decision BEFORE INSERT ON actions
 WHEN EXISTS (

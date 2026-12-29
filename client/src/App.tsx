@@ -1,6 +1,6 @@
 import type { CaseListItem } from '@onboarding/shared';
-import { useCallback, useEffect, useState } from 'react';
-import { listCases } from './api.ts';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { listCases, RETRY_MS } from './api.ts';
 import { CaseList } from './components/CaseList.tsx';
 import { CaseView } from './components/CaseView.tsx';
 import { Problem } from './components/Problem.tsx';
@@ -10,15 +10,28 @@ export function App() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [error, setError] = useState<unknown>(null);
 
+  const latestRequest = useRef(0);
+
   const refresh = useCallback(() => {
+    latestRequest.current += 1;
+    const request = latestRequest.current;
+    const isLatest = () => request === latestRequest.current; // Ignores answers that arrive late.
     listCases()
       .then((list) => {
+        if (!isLatest()) return;
         setCases(list);
         setError(null);
       })
-      .catch(setError);
+      .catch((problem) => isLatest() && setError(problem));
   }, []);
   useEffect(refresh, [refresh]);
+
+  // Every failure is a new error, so this keeps trying until the server is back.
+  useEffect(() => {
+    if (!error) return;
+    const timer = setTimeout(refresh, RETRY_MS);
+    return () => clearTimeout(timer);
+  }, [error, refresh]);
 
   return (
     <>

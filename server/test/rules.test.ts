@@ -13,7 +13,7 @@ function rulesFor(change: (data: CaseData) => void, input: Partial<RuleInput> = 
     confidence: 1,
     minConfidence: 0.8,
     failedAgents: [],
-    rejectedBefore: false,
+    earlierRejection: null,
     ...input,
   });
 }
@@ -36,7 +36,7 @@ const TRIGGERS: [string, string, (data: CaseData) => void, Partial<RuleInput>?][
   ['bad press', 'other_risk', (d) => { d.riskIndicators.adverseMedia = 'match'; }],
   ['high country risk', 'other_risk', (d) => { d.riskIndicators.countryRisk = 'high'; }],
   ['address mismatch', 'other_risk', (d) => { if (d.address) d.address.city = 'Otherville'; }],
-  ['earlier rejection by a person', 'rejected_before', nothing, { rejectedBefore: true }],
+  ['earlier rejection by a person', 'rejected_before', nothing, { earlierRejection: { reviewerName: 'Test Reviewer', reason: 'Fraud' } }],
   ['expired document', 'document_not_in_date', (d) => { identityDocument(d).expiryDate = '2026-12-28'; }],
   ['unknown expiry date', 'document_not_in_date', (d) => { identityDocument(d).expiryDate = null; }],
   ['skipped screening', 'screening_not_done', (d) => { d.riskIndicators.adverseMedia = 'not_screened'; }],

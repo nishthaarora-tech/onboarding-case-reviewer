@@ -14,6 +14,7 @@ import {
   type WorkflowState,
   workflowStateSchema,
 } from '@onboarding/shared';
+import type { EarlierRejection } from './rules.ts';
 
 const json = (value: SQLOutputValue | undefined): unknown =>
   typeof value === 'string' ? JSON.parse(value) : null;
@@ -193,22 +194,33 @@ export class ReviewRepository {
     return row ? String(row['id']) : null;
   }
 
-  rejectedByPerson(caseId: string): boolean {
-    return this.#hasEarlier(caseId, "d.outcome = 'reject' AND d.decided_by = 'human'");
+  /** The latest rejection of this case by a person, if there is one. */
+  lastRejection(caseId: string): EarlierRejection | null {
+    const row = this.#db
+      .prepare(
+        `SELECT d.reviewer_name, d.reason
+         FROM workflow_runs r JOIN decisions d ON d.run_id = r.id
+         WHERE r.case_id = ? AND d.outcome = 'reject' AND d.decided_by = 'human'
+         ORDER BY r.rowid DESC LIMIT 1`,
+      )
+      .get(caseId);
+    if (!row) return null;
+    const reason = row['reason'];
+    return {
+      reviewerName: String(row['reviewer_name']),
+      reason: typeof reason === 'string' ? reason : null,
+    };
   }
 
   accountIsOpen(caseId: string): boolean {
-    return this.#hasEarlier(caseId, "a.action = 'open_account'");
-  }
-
-  #hasEarlier(caseId: string, condition: string): boolean {
-    const row = this.#db
+    const latest = this.#db
       .prepare(
-        `SELECT 1 FROM workflow_runs r JOIN decisions d ON d.run_id = r.id
-         LEFT JOIN actions a ON a.run_id = r.id WHERE r.case_id = ? AND ${condition} LIMIT 1`,
+        `SELECT a.action FROM workflow_runs r JOIN actions a ON a.run_id = r.id
+         WHERE r.case_id = ? AND a.action IN ('open_account', 'close_account')
+         ORDER BY r.rowid DESC LIMIT 1`,
       )
       .get(caseId);
-    return row !== undefined;
+    return latest?.['action'] === 'open_account';
   }
 
   /** Reviews that were part-way through when the app stopped. */

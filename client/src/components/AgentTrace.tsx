@@ -43,8 +43,8 @@ function AgentCard({ agent, review }: { agent: AgentName; review: Review }) {
           <p>{result.output.summary}</p>
           {findings.length > 0 && (
             <ul>
-              {findings.map((finding) => (
-                <li key={`${finding.code}-${finding.message}`}>
+              {findings.map((finding, index) => (
+                <li key={index}>
                   <strong>{readable(finding.severity)}:</strong> {finding.message}
                   <small className="muted"> Evidence: {finding.evidence.join(', ')}</small>
                 </li>

@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import type { DatabaseSync } from 'node:sqlite';
+import { DatabaseSync } from 'node:sqlite';
 import {
   agentNameSchema,
   autonomyModeSchema,
@@ -183,8 +183,20 @@ describe('actions', () => {
     expect(() => act('open_account', 'INSERT OR REPLACE')).toThrow(/already has an action/);
   });
 
+  it('cannot be replaced through a hidden row number, and nor can decisions', () => {
+    recommend('approve', 'approve');
+    decide({ recommended: 'approve', outcome: 'approve' });
+    act();
+    for (const table of ['actions', 'decisions']) {
+      expect(() => db.exec(`INSERT OR REPLACE INTO ${table} (rowid, run_id) VALUES (1, 'r2')`)).toThrow(
+        /no column named rowid/,
+      );
+    }
+  });
+
   it.each([
     ['approve', 'decline_application'],
+    ['approve', 'close_account'],
     ['reject', 'open_account'],
   ] as const)('must match the decision: %s cannot lead to %s', (outcome, action) => {
     recommend(outcome, outcome);
@@ -208,11 +220,35 @@ describe('audit log', () => {
     expect(() => db.exec("UPDATE audit_log SET event = 'other'")).toThrow(/cannot be changed/);
     expect(() => db.exec('DELETE FROM audit_log')).toThrow(/cannot be removed/);
     expect(() => add('INSERT OR REPLACE', 1)).toThrow(/cannot be replaced/);
+    expect(() =>
+      db.exec(`INSERT OR REPLACE INTO audit_log (rowid, case_id, actor, event, details_json, created_at)
+               VALUES (1, 'case-r1', 'x', 'x', '{}', '')`),
+    ).toThrow(/cannot be replaced/);
     expect(db.prepare('SELECT event FROM audit_log').all()).toHaveLength(2);
   });
 });
 
 describe('openDatabase', () => {
+  it('lets another program read the file without blocking the app', () => {
+    const folder = mkdtempSync(path.join(tmpdir(), 'onboarding-test-'));
+    const file = path.join(folder, 'test.db');
+    const app = openDatabase(file);
+    const reader = new DatabaseSync(file, { readOnly: true });
+    try {
+      app.exec('PRAGMA busy_timeout = 1');
+      reader.exec('BEGIN');
+      reader.prepare('SELECT * FROM cases').all();
+      const add = app.prepare(
+        "INSERT INTO cases (id, name, source, data_json, created_at) VALUES ('c', 'x', 'upload', '{}', '')",
+      );
+      expect(() => add.run()).not.toThrow();
+    } finally {
+      reader.close();
+      app.close();
+      rmSync(folder, { recursive: true, force: true });
+    }
+  });
+
   it('keeps data between runs, and refuses a file from another version', () => {
     const folder = mkdtempSync(path.join(tmpdir(), 'onboarding-test-'));
     const file = path.join(folder, 'new-folder', 'test.db');

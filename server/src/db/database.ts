@@ -3,7 +3,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
 /** Raise this number whenever schema.sql changes. */
-export const SCHEMA_VERSION = 3;
+export const SCHEMA_VERSION = 4;
 
 const SCHEMA_FILE = path.join(import.meta.dirname, 'schema.sql');
 
@@ -29,10 +29,20 @@ export function openDatabase(filePath: string): DatabaseSync {
           'It only holds synthetic data, so you can delete it and start again.',
       );
     }
+    letOthersRead(db);
     return db;
   } catch (error) {
     db.close();
     throw error;
+  }
+}
+
+/** In this mode, a program that only reads the file cannot block the app. */
+function letOthersRead(db: DatabaseSync): void {
+  try {
+    db.exec('PRAGMA journal_mode = WAL');
+  } catch {
+    // The file is busy at this moment. The app works without it, and the next start tries again.
   }
 }
 

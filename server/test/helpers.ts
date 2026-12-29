@@ -53,13 +53,15 @@ export function setUp({
   settings = {},
   now = new Date(`${TODAY}T10:00:00`),
   retryDelayMs = 0,
+  databasePath = ':memory:',
 }: {
   provider?: AiProvider;
   settings?: Partial<AppConfig['workflow']>;
   now?: Date;
   retryDelayMs?: number;
+  databasePath?: string;
 } = {}) {
-  const db = openDatabase(':memory:');
+  const db = openDatabase(databasePath);
   const cases = new CaseRepository(db);
   const reviews = new ReviewRepository(db);
   const orchestrator = new Orchestrator({

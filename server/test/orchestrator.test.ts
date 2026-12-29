@@ -1,5 +1,9 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import type { AutonomyMode, CaseData } from '@onboarding/shared';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { MockAiProvider } from '../src/ai/mock-provider.ts';
 import type { AiProvider } from '../src/ai/provider.ts';
 import { loadSamples, seedSamples } from '../src/samples.ts';
@@ -184,7 +188,26 @@ describe('reviewing a case again', () => {
 
     const second = await run(caseId, 'exception_only');
     expect(second).toMatchObject({ state: 'awaiting_human', decision: null, action: null });
-    expect(second.recommendation?.rules.map((r) => r.id)).toEqual(['rejected_before']);
+    expect(second.recommendation?.rules).toEqual([
+      {
+        id: 'rejected_before',
+        message: 'Test Reviewer rejected this case in an earlier review. Reason: Suspected fraud',
+      },
+    ]);
+  });
+
+  it('closes an open account when a person rejects the case later', async () => {
+    const { orchestrator, addCase, run } = setUp();
+    const caseId = addCase(sampleData());
+    expect((await run(caseId)).action).toBe('open_account');
+
+    const decide = async (outcome: 'approve' | 'reject') => {
+      const { id } = await run(caseId, 'human_approval');
+      return orchestrator.decide(id, { ...reviewer, outcome, reason: 'Checked again' }).action;
+    };
+    expect(await decide('reject')).toBe('close_account');
+    expect(await decide('reject')).toBe('decline_application');
+    expect(await decide('approve')).toBe('open_account');
   });
 
   it('never opens a second account', async () => {
@@ -215,6 +238,28 @@ describe('workflow', () => {
     const settings = { workflowTimeoutMs: 20, agentTimeoutMs: 1000 };
     const result = await setUp({ provider, settings, retryDelayMs: 30 }).review(sampleData());
     expect(result.state).toBe('awaiting_human');
+  });
+
+  it('hands the review over once another program stops blocking the database', async () => {
+    const folder = mkdtempSync(path.join(tmpdir(), 'onboarding-test-'));
+    const file = path.join(folder, 'test.db');
+    const app = setUp({ databasePath: file, provider: new MockAiProvider(20), retryDelayMs: 5 });
+    const other = new DatabaseSync(file);
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      app.db.exec('PRAGMA busy_timeout = 1');
+      const { id, finished } = app.orchestrator.start(app.addCase(sampleData()), 'exception_only');
+      other.exec('BEGIN IMMEDIATE');
+      setTimeout(() => other.exec('ROLLBACK'), 60);
+      await finished;
+      expect(app.getReview(id)).toMatchObject({ state: 'awaiting_human', action: null });
+      expect(log).toHaveBeenCalled();
+    } finally {
+      log.mockRestore();
+      other.close();
+      app.db.close();
+      rmSync(folder, { recursive: true, force: true });
+    }
   });
 
   it('ignores agents that answer after the review was handed to a person', async () => {

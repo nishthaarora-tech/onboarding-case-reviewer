@@ -5,7 +5,7 @@ import {
   type Review,
 } from '@onboarding/shared';
 import { useEffect, useState } from 'react';
-import { getCase, getReview, startReview } from '../api.ts';
+import { getCase, getReview, isConflict, isNotFound, RETRY_MS, startReview } from '../api.ts';
 import { MODE } from '../labels.ts';
 import { CaseEvidence } from './CaseEvidence.tsx';
 import { Problem } from './Problem.tsx';
@@ -25,21 +25,33 @@ export function CaseView({ caseId, onChange }: Props) {
   const [reviewId, setReviewId] = useState<string | null>(null);
   const [review, setReview] = useState<Review | null>(null);
   const [mode, setMode] = useState<AutonomyMode>('human_approval');
-  const [error, setError] = useState<unknown>(null);
+  const [starting, setStarting] = useState(false);
+  const [loadError, setLoadError] = useState<unknown>(null);
+  const [startError, setStartError] = useState<unknown>(null);
+  /** Raised by one to read the case and its review again. */
+  const [reloads, setReloads] = useState(0);
+  const reload = () => setReloads((count) => count + 1);
 
   useEffect(() => {
     let active = true;
+    let timer: ReturnType<typeof setTimeout>;
     getCase(caseId)
       .then((detail) => {
         if (!active) return;
         setRecord(detail.case);
         setReviewId(detail.latestReviewId);
+        setLoadError(null);
       })
-      .catch((problem) => active && setError(problem));
+      .catch((problem) => {
+        if (!active) return;
+        setLoadError(problem);
+        if (!isNotFound(problem)) timer = setTimeout(reload, RETRY_MS);
+      });
     return () => {
       active = false;
+      clearTimeout(timer);
     };
-  }, [caseId]);
+  }, [caseId, reloads]);
 
   // Follows a review until the automatic part is over.
   useEffect(() => {
@@ -50,14 +62,14 @@ export function CaseView({ caseId, onChange }: Props) {
       try {
         const latest = await getReview(reviewId);
         if (!active) return;
-        setError(null);
+        setLoadError(null);
         setReview(latest);
         if (latest.state === 'awaiting_human' || latest.state === 'completed') onChange();
         else timer = setTimeout(refresh, REFRESH_MS);
       } catch (problem) {
         if (!active) return;
-        setError(problem);
-        timer = setTimeout(refresh, REFRESH_MS * 5);
+        setLoadError(problem);
+        if (!isNotFound(problem)) timer = setTimeout(refresh, RETRY_MS);
       }
     };
     void refresh();
@@ -65,21 +77,25 @@ export function CaseView({ caseId, onChange }: Props) {
       active = false;
       clearTimeout(timer);
     };
-  }, [reviewId, onChange]);
+  }, [reviewId, reloads, onChange]);
 
   async function handleStart() {
-    setError(null);
+    setStarting(true);
+    setStartError(null);
     try {
       const { id } = await startReview(caseId, mode);
       setReview(null);
       setReviewId(id);
       onChange();
     } catch (problem) {
-      setError(problem);
+      setStartError(problem);
+      if (isConflict(problem)) reload(); // Shows the review that is already open.
+    } finally {
+      setStarting(false);
     }
   }
 
-  if (!record) return error ? <Problem error={error} /> : <p>Loading…</p>;
+  if (!record) return loadError ? <Problem error={loadError} /> : <p>Loading…</p>;
   const canStart = reviewId === null || review?.state === 'completed';
 
   return (
@@ -105,12 +121,12 @@ export function CaseView({ caseId, onChange }: Props) {
               </label>
             ))}
           </fieldset>
-          <button type="button" className="primary" onClick={handleStart}>
+          <button type="button" className="primary" onClick={handleStart} disabled={starting}>
             {review ? 'Review again' : 'Start review'}
           </button>
         </section>
       )}
-      <Problem error={error} />
+      <Problem error={startError ?? loadError} />
       <details open={reviewId === null}>
         <summary>Case details</summary>
         <CaseEvidence data={record.data} />
@@ -124,6 +140,7 @@ export function CaseView({ caseId, onChange }: Props) {
             setReview(decided);
             onChange();
           }}
+          onConflict={reload}
         />
       )}
     </>

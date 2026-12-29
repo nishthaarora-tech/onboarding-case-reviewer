@@ -177,12 +177,12 @@ the audit log. "Refer" is not a decision, so deciding a referred case always nee
 | Fixed safety rules | Ten rules check the case and the review's own history. They never rely on what the AI said about the case, so they work even if it misses something. A rule can only make the outcome stricter. The database repeats the most important ones. | Put the rules in the AI's instructions; check only in app code | An AI can ignore an instruction, but not these rules | Some rules live in two places |
 | Failure handling | Each agent has a time limit and up to 3 attempts, and the whole review has a time limit. After that the case goes to a person, with the findings that did work. A review interrupted by a restart also goes to a person. | Retry for ever; fail the whole review | It always ends, and no case is lost | A short outage can send good cases to people |
 | Autonomy modes | **Human approval:** a person decides every case. **Exception only:** the system approves only if approval is still the outcome after all the rules. It never rejects. | Full autonomy; a separate limit for every risk type | Wrongly refusing a customer is serious, so a person always does it | Clear rejections still need a person |
-| Recommendations vs actions | Three separate tables: recommendation, decision, action. An action needs a saved decision and must match it. An account is opened only once per case. Actions are simulated. | One table with a status column | Advice can never be mistaken for something that was done | More tables to join |
+| Recommendations vs actions | Three separate tables: recommendation, decision, action. An action needs a saved decision and must match it. A case has at most one open account, and rejecting the case later closes it. Actions are simulated. | One table with a status column | Advice can never be mistaken for something that was done | More tables to join |
 | Typed outputs | Zod checks every agent's input and output while the app runs. An answer is refused if a part is missing, or if it cites evidence that is not in the case. | TypeScript types only; free text | TypeScript cannot check real data while the app runs | A good answer in the wrong shape is refused too |
 | Database | SQLite, built into Node. Case details are stored as one JSON document. The review history has its own tables. | PostgreSQL; a table for every part of a case | Nothing extra to install, and a case is always read as a whole | Searching inside a case is harder, and only one process can write at a time |
 | Audit log | Every step is saved: state changes, each agent attempt, rules, decisions with reasons, and actions. The database blocks changing, removing or replacing audit rows, decisions and actions. | A log file | It is stored with the data it describes | Someone with access to the file could still remove the protection |
 | Confidence | Calculated by our code, never by the AI: the share of needed evidence that is really there, with important evidence counting more. The recommendation takes the lowest of its three inputs. | Ask the AI how sure it is | The AI cannot talk its way past the limit | It measures how complete the evidence is, not the chance of being right |
-| Testing | Vitest, with the real workflow and API on an in-memory SQLite. Tests try to break each rule, including with an AI that approves everything. | Fake the database and the workflow | The real rules are tested, and it is still fast | The page has no automated tests. It was checked by hand in a browser |
+| Testing | Vitest, with the real workflow, API and page on an in-memory SQLite. Tests try to break each rule, including with an AI that approves everything. | Fake the database and the workflow | The real rules are tested, and it is still fast | The page runs in a simulated browser, so the layout is only checked by hand |
 
 ## Completed functionality
 
@@ -194,7 +194,7 @@ the audit log. "Refer" is not a decision, so deciding a referred case always nee
 - Both autonomy modes, and a decision form for reviewers
 - Simulated actions, kept separate from recommendations
 - Full audit log for each review
-- Automated tests, including an AI that approves everything and an AI that tampers with evidence
+- Automated tests for the workflow, API and page, including an AI that approves everything and an AI that tampers with evidence
 
 ## Assumptions
 
@@ -212,10 +212,10 @@ the audit log. "Refer" is not a decision, so deciding a referred case always nee
 - There is no login. The reviewer types a name, which is not verified.
 - An old proof of address is not refused for its age.
 - Name matching is strict. A nickname or a different word order goes to a person.
-- Rejecting a case again after its account was opened does not close the account.
+- An earlier rejection counts only for the same case. If a rejected customer is uploaded again as a
+  new case, the app does not recognise them.
 - One server must be used per database file, and all agents run inside that server.
 - If the database layout changes, the old file must be deleted. There are no migrations.
-- The page has no automated tests. It was checked by hand in a browser.
 
 ## Security considerations
 
@@ -267,7 +267,7 @@ identity mismatches and rejections. The fixed rules and the audit log stay on at
 ## Future improvements
 
 - A real LLM behind the `AiProvider` interface
-- Automated tests for the page
+- Recognising a rejected customer who applies again
 - A check on how old a proof of address is
 - Company customers, with directors and owners
 - A form for creating a case on the page
@@ -275,10 +275,12 @@ identity mismatches and rejections. The fixed rules and the audit log stay on at
 ## AI disclosure
 
 **Tools.** Claude Code, in two sessions: one for planning and writing the prompts, and one for
-building. The building session used Claude Opus 5.6, with a separate Claude agent for testing.
+building. The building session used Claude Opus 5.6, with a separate Claude agent for testing. No
+other AI tools were used.
 
 **What AI did.** Claude Code wrote the plan, the code, the tests and this README. The testing
-agent tried to break each stage and reported problems, and the building session fixed them.
+agent tried to break each stage and reported problems, and the building session fixed them. The
+planning session also checked the app in a browser, including the agent failure case.
 
 **Where the decisions came from**
 

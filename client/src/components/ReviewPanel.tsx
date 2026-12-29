@@ -1,7 +1,9 @@
 import type { AuditEntry, ExpectedResult, Review } from '@onboarding/shared';
+import { useState } from 'react';
 import { MODE, OUTCOME, percent, readable, STATE } from '../labels.ts';
 import { AgentTrace } from './AgentTrace.tsx';
 import { DecisionForm } from './DecisionForm.tsx';
+import { Problem } from './Problem.tsx';
 
 function OutcomeSection({ review, expected }: { review: Review; expected: ExpectedResult | null }) {
   const { recommendation, decision, action } = review;
@@ -17,8 +19,8 @@ function OutcomeSection({ review, expected }: { review: Review; expected: Expect
       </p>
       <h4>Why</h4>
       <ul>
-        {reasons.map((reason) => (
-          <li key={reason}>{reason}</li>
+        {reasons.map((reason, index) => (
+          <li key={index}>{reason}</li>
         ))}
       </ul>
       <h4>Fixed rules that applied</h4>
@@ -95,9 +97,12 @@ interface Props {
   review: Review;
   expected: ExpectedResult | null;
   onDecided: (review: Review) => void;
+  /** Called when someone else decided first, so the latest result can be read. */
+  onConflict: () => void;
 }
 
-export function ReviewPanel({ review, expected, onDecided }: Props) {
+export function ReviewPanel({ review, expected, onDecided, onConflict }: Props) {
+  const [conflict, setConflict] = useState<unknown>(null);
   return (
     <section>
       <h2>Review</h2>
@@ -111,8 +116,13 @@ export function ReviewPanel({ review, expected, onDecided }: Props) {
           reviewId={review.id}
           recommended={review.recommendation.finalOutcome}
           onDecided={onDecided}
+          onConflict={(problem) => {
+            setConflict(problem);
+            onConflict();
+          }}
         />
       )}
+      <Problem error={conflict} />
       <AuditLog entries={review.audit} />
     </section>
   );
