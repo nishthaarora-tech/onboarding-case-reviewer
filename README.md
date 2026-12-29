@@ -9,6 +9,7 @@ It uses **synthetic data** and **mock AI** only. No key or account is needed.
 ## Contents
 
 - [Setup](#setup)
+- [Troubleshooting](#troubleshooting)
 - [Sample cases](#sample-cases)
 - [Architecture](#architecture)
 - [Agent responsibilities](#agent-responsibilities)
@@ -21,6 +22,7 @@ It uses **synthetic data** and **mock AI** only. No key or account is needed.
 - [Taking it to production](#taking-it-to-production)
 - [Increasing autonomy safely](#increasing-autonomy-safely)
 - [Future improvements](#future-improvements)
+- [AI disclosure](#ai-disclosure)
 
 ## Setup
 
@@ -44,6 +46,13 @@ npm run seed         # add the sample cases without starting the app
 - To try an upload, use `examples/upload-case.json`.
 - No `.env` file is needed. To change a setting, copy `.env.example` to `.env`.
 - To start again from nothing, stop the app and delete the `data` folder.
+
+## Troubleshooting
+
+| Message | Cause | What to do |
+|---|---|---|
+| "The database … was made by a different version of the app" | The database layout has changed since the file was created | Stop the app, delete the `data` folder and start again. Saved reviews and uploads are lost; the sample cases come back |
+| "Found another Vite dev process for this project", or a port is "already in use" | An older copy of the app is still running | Press Ctrl+C in the terminal where it runs. If you cannot find it, use the process number (PID) from the Vite message: `kill <PID>` |
 
 ## Sample cases
 
@@ -81,7 +90,7 @@ flowchart LR
 | `server/src/ai` | The `AiProvider` interface, the mock AI, and the wrapper that simulates failures |
 | `server/src/workflow` | The orchestrator, its states, the fixed rules and the review storage |
 | `server/src/db` | The database schema (`schema.sql`) and case storage |
-| `client` | The React page. It holds no business rules |
+| `client` | The React page. It has no business rules of its own |
 
 ## Agent responsibilities
 
@@ -262,3 +271,28 @@ identity mismatches and rejections. The fixed rules and the audit log stay on at
 - A check on how old a proof of address is
 - Company customers, with directors and owners
 - A form for creating a case on the page
+
+## AI disclosure
+
+**Tools.** Claude Code, in two sessions: one for planning and writing the prompts, and one for
+building. The building session used Claude Opus 5.6, with a separate Claude agent for testing.
+
+**What AI did.** Claude Code wrote the plan, the code, the tests and this README. The testing
+agent tried to break each stage and reported problems, and the building session fixed them.
+
+**Where the decisions came from**
+
+| Source | Decisions |
+|---|---|
+| My own | A separate testing agent working alongside the build; pushing after each stage; documenting the approaches in this README |
+| Suggested by Claude while planning, and accepted by me | SQLite, a custom orchestrator, the agent flow, mock AI by default, limited retries and then manual review, the sanctions rule, recommendations kept separate from actions, and the audit log |
+| | A person always decides on a serious identity mismatch or political exposure; rules can only make a result stricter; a reason is needed to decide differently; confidence is calculated from the evidence |
+| | The seven sample cases; leaving out the real LLM |
+| Suggested by Claude while building, and accepted by me | No automatic rejections; the 0.8 confidence limit; 3 attempts; no login; Reject as the expected result for the identity mismatch case; at least Refer for a sanctions hit; a reason for every referred case |
+| | Added after testing: a person also decides on bad press, high country risk, an address mismatch, unknown income or deposits, or an earlier rejection; one account per case |
+
+React, Node.js, TypeScript and the two autonomy modes were set by the task. Smaller choices in the
+code were made by Claude Code.
+
+**What I checked myself.** I ran the first version, before any agents were built, and checked that
+the server and page connect.
