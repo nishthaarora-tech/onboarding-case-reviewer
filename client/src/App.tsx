@@ -1,34 +1,50 @@
-import { useEffect, useState } from 'react';
-import { getHealth } from './api.ts';
-
-type Connection = 'checking' | 'connected' | 'failed';
-
-const MESSAGES: Record<Connection, string> = {
-  checking: 'Checking the server…',
-  connected: 'Server connected.',
-  failed: 'Cannot reach the server. Start it with "npm run dev".',
-};
+import type { CaseListItem } from '@onboarding/shared';
+import { useCallback, useEffect, useState } from 'react';
+import { listCases } from './api.ts';
+import { CaseList } from './components/CaseList.tsx';
+import { CaseView } from './components/CaseView.tsx';
+import { Problem } from './components/Problem.tsx';
 
 export function App() {
-  const [connection, setConnection] = useState<Connection>('checking');
+  const [cases, setCases] = useState<CaseListItem[]>([]);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [error, setError] = useState<unknown>(null);
 
-  useEffect(() => {
-    const controller = new AbortController();
-    getHealth(controller.signal)
-      .then(() => setConnection('connected'))
-      .catch(() => {
-        if (!controller.signal.aborted) setConnection('failed');
-      });
-    return () => controller.abort();
+  const refresh = useCallback(() => {
+    listCases()
+      .then((list) => {
+        setCases(list);
+        setError(null);
+      })
+      .catch(setError);
   }, []);
+  useEffect(refresh, [refresh]);
 
   return (
-    <main>
-      <h1>Onboarding Case Reviewer</h1>
-      <p className="notice">Synthetic data only. Do not enter real customer details.</p>
-      <p role="status" className={`status status-${connection}`}>
-        {MESSAGES[connection]}
-      </p>
-    </main>
+    <>
+      <header className="page-header">
+        <h1>Onboarding Case Reviewer</h1>
+        <p>Synthetic data and mock AI only. Do not enter real customer details.</p>
+      </header>
+      <div className="layout">
+        <CaseList
+          cases={cases}
+          selectedId={selectedId}
+          onSelect={setSelectedId}
+          onUploaded={(id) => {
+            refresh();
+            setSelectedId(id);
+          }}
+        />
+        <main>
+          <Problem error={error} />
+          {selectedId ? (
+            <CaseView key={selectedId} caseId={selectedId} onChange={refresh} />
+          ) : (
+            <p>Choose a case from the list, or upload one.</p>
+          )}
+        </main>
+      </div>
+    </>
   );
 }

@@ -3,9 +3,7 @@
 The goal: several AI agents check a bank onboarding case and work together to recommend
 Approve, Reject or Refer. **Synthetic data only.**
 
-**Status: Stage 4 of 6.** The agents, workflow, fixed rules, both modes and audit log are built
-and tested. The API and review screens are not built yet, so today it runs only from the
-command line.
+**Status: Stage 5 of 6.** The app works from start to finish. The README is being completed.
 
 ## Setup
 
@@ -13,12 +11,20 @@ You need Node 26 or newer.
 
 ```sh
 npm install
-npm run seed       # create the database and add the sample cases
-npm run dev        # then open http://127.0.0.1:5173
-npm test
-npm run typecheck
-npm run check-cases  # run every sample in both modes, expected vs actual
+npm run dev          # then open http://127.0.0.1:5173
 ```
+
+The database and sample cases are created the first time it starts. Other commands:
+
+```sh
+npm test             # automated tests
+npm run typecheck    # strict type checks
+npm run build        # build the page
+npm run check-cases  # run every sample in both modes, expected vs actual
+npm run seed         # add the sample cases without starting the app
+```
+
+To try an upload, use `examples/upload-case.json`.
 
 No `.env` file is needed. To change a setting, copy `.env.example` to `.env`.
 
@@ -56,4 +62,4 @@ This table describes only what exists today. It is updated after each stage.
 | Database | SQLite, built into Node. Case details are stored as one JSON document. The review history has its own tables. | PostgreSQL; a table for every part of a case | Nothing extra to install, and a case is always read as a whole | Searching inside a case is harder, and only one process can write at a time |
 | Audit log | Every step is saved: state changes, each agent attempt, rules, decisions with reasons, and actions. The database blocks changing, removing or replacing rows. | A log file | It is stored with the data it describes | Someone with access to the file could still remove the protection |
 | Confidence | Calculated by our code, never by the AI: the share of needed evidence that is really there, with important evidence counting more. The recommendation takes the lowest of its three inputs. | Ask the AI how sure it is | The AI cannot talk its way past the limit | It measures how complete the evidence is, not the chance of being right |
-| Testing | Vitest, with the real workflow on an in-memory SQLite. Tests try to break each rule, including with an AI that approves everything. | Fake the database and the workflow | The real rules are tested, and it is still fast | The page has no tests yet |
+| Testing | Vitest, with the real workflow and API on an in-memory SQLite. Tests try to break each rule, including with an AI that approves everything. | Fake the database and the workflow | The real rules are tested, and it is still fast | The page has no automated tests. It was checked by hand in a browser |

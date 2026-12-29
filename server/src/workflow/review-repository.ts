@@ -4,22 +4,19 @@ import {
   type AgentName,
   type AgentResult,
   type AutonomyMode,
+  type CaseListItem,
   type Decision,
   type Outcome,
+  outcomeSchema,
   type Recommendation,
   type Review,
   reviewSchema,
   type WorkflowState,
+  workflowStateSchema,
 } from '@onboarding/shared';
 
 const json = (value: SQLOutputValue | undefined): unknown =>
   typeof value === 'string' ? JSON.parse(value) : null;
-
-export interface ReviewSummary {
-  readonly id: string;
-  readonly caseId: string;
-  readonly state: WorkflowState;
-}
 
 /** All reads and writes for reviews. It stores facts and makes no decisions. */
 export class ReviewRepository {
@@ -169,12 +166,20 @@ export class ReviewRepository {
     });
   }
 
-  /** Newest first. */
-  idsForCase(caseId: string): string[] {
-    return this.#db
-      .prepare('SELECT id FROM workflow_runs WHERE case_id = ? ORDER BY started_at DESC, rowid DESC')
-      .all(caseId)
-      .map((row) => String(row['id']));
+  latestForCase(caseId: string): (NonNullable<CaseListItem['latestReview']> & { id: string }) | null {
+    const row = this.#db
+      .prepare(
+        `SELECT r.id, r.state, a.final_outcome
+         FROM workflow_runs r LEFT JOIN recommendations a ON a.run_id = r.id
+         WHERE r.case_id = ? ORDER BY r.rowid DESC LIMIT 1`,
+      )
+      .get(caseId);
+    if (!row) return null;
+    return {
+      id: String(row['id']),
+      state: workflowStateSchema.parse(row['state']),
+      finalOutcome: outcomeSchema.nullable().parse(row['final_outcome']),
+    };
   }
 
   openReviewId(caseId: string): string | null {
