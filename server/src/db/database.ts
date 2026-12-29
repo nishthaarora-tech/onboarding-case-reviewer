@@ -3,7 +3,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
 /** Raise this number whenever schema.sql changes. */
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
 
 const SCHEMA_FILE = path.join(import.meta.dirname, 'schema.sql');
 
@@ -13,16 +13,20 @@ export function openDatabase(filePath: string): DatabaseSync {
 
   const db = new DatabaseSync(filePath);
   try {
-    db.exec('PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;');
+    db.exec('PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON;');
 
-    const version = db.prepare('PRAGMA user_version').get()?.['user_version'];
-    if (version === 0) {
-      const schema = readFileSync(SCHEMA_FILE, 'utf8');
-      db.exec(`BEGIN; ${schema} PRAGMA user_version = ${SCHEMA_VERSION}; COMMIT;`);
-    } else if (version !== SCHEMA_VERSION) {
+    // Checked inside the transaction, so two programs cannot both create the tables.
+    const version = inTransaction(db, () => {
+      const current = db.prepare('PRAGMA user_version').get()?.['user_version'];
+      if (current !== 0) return current;
+      db.exec(readFileSync(SCHEMA_FILE, 'utf8'));
+      db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
+      return SCHEMA_VERSION;
+    });
+    if (version !== SCHEMA_VERSION) {
       throw new Error(
         `The database at ${filePath} was made by a different version of the app. ` +
-          'It only holds synthetic data, so you can delete it and run "npm run seed".',
+          'It only holds synthetic data, so you can delete it and start again.',
       );
     }
     return db;

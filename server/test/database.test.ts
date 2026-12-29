@@ -17,7 +17,7 @@ let db: DatabaseSync;
 
 beforeEach(() => {
   db = openDatabase(':memory:');
-  addRun('r1');
+  addRun('r1', 'exception_only');
 });
 
 afterEach(() => db.close());
@@ -33,11 +33,12 @@ function addRun(id: string, mode = 'human_approval', state = 'received', caseId 
   ).run(id, caseId, mode, state, NOW);
 }
 
-function recommend(ai: Outcome | null, final: Outcome): void {
+function recommend(ai: Outcome | null, final: Outcome, confidence: number | null = 1): void {
   db.prepare(
-    `INSERT INTO recommendations (run_id, ai_outcome, final_outcome, reasons_json, rules_json, created_at)
-     VALUES ('r1', ?, ?, '[]', '[]', ?)`,
-  ).run(ai, final, NOW);
+    `INSERT INTO recommendations
+       (run_id, ai_outcome, final_outcome, confidence, reasons_json, rules_json, created_at)
+     VALUES ('r1', ?, ?, ?, '[]', '[]', ?)`,
+  ).run(ai, final, confidence, NOW);
 }
 
 interface Decision {
@@ -123,16 +124,42 @@ describe('decisions', () => {
     );
   });
 
-  it.each([null, '', '   '])('need a reason when they differ: %j is refused', (reason) => {
+  it.each([null, '', '   ', '\t\n'])('need a reason when they differ: %j is refused', (reason) => {
     recommend('reject', 'reject');
     expect(() => decide({ recommended: 'reject', outcome: 'approve', reason })).toThrow(/CHECK/);
   });
 
-  it('accept a different decision with a reason, and the same decision without one', () => {
+  it('accept a different decision with a reason', () => {
     recommend('reject', 'reject');
-    decide({ recommended: 'reject', outcome: 'approve', reason: 'Checked by phone' });
-    db.exec('DELETE FROM decisions');
-    expect(() => decide({ recommended: 'reject', outcome: 'reject' })).not.toThrow();
+    const reason = 'Checked by phone';
+    expect(() => decide({ recommended: 'reject', outcome: 'approve', reason })).not.toThrow();
+  });
+
+  it('accept the same decision without a reason, and then cannot be altered', () => {
+    recommend('reject', 'reject');
+    decide({ recommended: 'reject', outcome: 'reject' });
+    expect(() => db.exec("UPDATE decisions SET outcome = 'approve', reason = 'x'")).toThrow(
+      /cannot be changed/,
+    );
+    expect(() => db.exec('DELETE FROM decisions')).toThrow(/cannot be removed/);
+    expect(() => db.exec('INSERT OR REPLACE INTO decisions SELECT * FROM decisions')).toThrow(
+      /already has a decision/,
+    );
+  });
+
+  it.each([null, 0.79])('never let the system approve with confidence %s', (confidence) => {
+    recommend('approve', 'approve', confidence);
+    expect(() => decide({ recommended: 'approve', outcome: 'approve', by: 'system' })).toThrow(
+      /may not decide/,
+    );
+  });
+
+  it('never let the system decide when a person must approve every case', () => {
+    recommend('approve', 'approve');
+    db.exec("UPDATE workflow_runs SET autonomy_mode = 'human_approval'");
+    expect(() => decide({ recommended: 'approve', outcome: 'approve', by: 'system' })).toThrow(
+      /may not decide/,
+    );
   });
 
   it('need a reviewer name from a person', () => {
@@ -144,17 +171,25 @@ describe('decisions', () => {
 });
 
 describe('actions', () => {
-  const act = () =>
-    db
-      .prepare("INSERT INTO actions (run_id, action, executed_at) VALUES ('r1', 'open_account', ?)")
-      .run(NOW);
+  const act = (action = 'open_account', verb = 'INSERT') =>
+    db.prepare(`${verb} INTO actions (run_id, action, executed_at) VALUES ('r1', ?, ?)`).run(action, NOW);
 
   it('need a decision first, and happen only once', () => {
     recommend('approve', 'approve');
-    expect(act).toThrow(/FOREIGN KEY/);
+    expect(() => act()).toThrow(/FOREIGN KEY/);
     decide({ recommended: 'approve', outcome: 'approve' });
-    expect(act).not.toThrow();
-    expect(act).toThrow(/UNIQUE/);
+    expect(() => act()).not.toThrow();
+    expect(() => act()).toThrow(/already has an action/);
+    expect(() => act('open_account', 'INSERT OR REPLACE')).toThrow(/already has an action/);
+  });
+
+  it.each([
+    ['approve', 'decline_application'],
+    ['reject', 'open_account'],
+  ] as const)('must match the decision: %s cannot lead to %s', (outcome, action) => {
+    recommend(outcome, outcome);
+    decide({ recommended: outcome, outcome });
+    expect(() => act(action)).toThrow(/does not match/);
   });
 });
 

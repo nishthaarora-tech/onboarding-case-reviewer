@@ -28,6 +28,8 @@ describe('compareIdentity', () => {
     ["Testa O'Sample", 'Testa O’Sample', 'match'],
     ['Testa Placeholder', 'Testa Placeholders', 'mismatch'],
     ['किरण', 'करण', 'mismatch'],
+    ['Андрей Тестов', 'Андреи Тестов', 'mismatch'],
+    ['Їжак Тестов', 'Іжак Тестов', 'mismatch'],
     ['???', '!!!', 'not_checked'],
   ])('name %s against %s: %s', (given, shown, result) => {
     expect(compareNames(given, shown)).toBe(result);

@@ -75,10 +75,36 @@ CREATE TABLE decisions (
   FOREIGN KEY (run_id, recommended_outcome) REFERENCES recommendations (run_id, final_outcome),
   -- The system may only approve, and only when approval was recommended.
   CHECK (decided_by = 'human' OR (outcome = 'approve' AND recommended_outcome = 'approve')),
-  CHECK (decided_by = 'system' OR length(trim(coalesce(reviewer_name, ''))) > 0),
+  CHECK (decided_by = 'system' OR length(trim(coalesce(reviewer_name, ''), char(9, 10, 13, 32))) > 0),
   -- Deciding differently from the recommendation needs a reason.
-  CHECK (outcome = recommended_outcome OR length(trim(coalesce(reason, ''))) > 0)
+  CHECK (outcome = recommended_outcome
+         OR length(trim(coalesce(reason, ''), char(9, 10, 13, 32))) > 0)
 ) STRICT;
+
+CREATE TRIGGER system_decides_only_when_allowed BEFORE INSERT ON decisions
+WHEN NEW.decided_by = 'system' AND NOT EXISTS (
+  SELECT 1 FROM workflow_runs w JOIN recommendations r ON r.run_id = w.id
+  WHERE w.id = NEW.run_id AND w.autonomy_mode = 'exception_only' AND r.confidence >= 0.8
+)
+BEGIN
+  SELECT RAISE(ABORT, 'the system may not decide this review');
+END;
+
+CREATE TRIGGER decisions_no_update BEFORE UPDATE ON decisions
+BEGIN
+  SELECT RAISE(ABORT, 'decisions cannot be changed');
+END;
+
+CREATE TRIGGER decisions_no_delete BEFORE DELETE ON decisions
+BEGIN
+  SELECT RAISE(ABORT, 'decisions cannot be removed');
+END;
+
+CREATE TRIGGER decisions_no_replace BEFORE INSERT ON decisions
+WHEN EXISTS (SELECT 1 FROM decisions WHERE run_id = NEW.run_id)
+BEGIN
+  SELECT RAISE(ABORT, 'this review already has a decision');
+END;
 
 -- What was carried out. It needs a decision first, and can only happen once per run.
 CREATE TABLE actions (
@@ -86,6 +112,31 @@ CREATE TABLE actions (
   action      TEXT NOT NULL CHECK (action IN ('open_account', 'decline_application')),
   executed_at TEXT NOT NULL
 ) STRICT;
+
+CREATE TRIGGER actions_match_decision BEFORE INSERT ON actions
+WHEN EXISTS (
+  SELECT 1 FROM decisions WHERE run_id = NEW.run_id
+  AND (outcome = 'approve') <> (NEW.action = 'open_account')
+)
+BEGIN
+  SELECT RAISE(ABORT, 'the action does not match the decision');
+END;
+
+CREATE TRIGGER actions_no_update BEFORE UPDATE ON actions
+BEGIN
+  SELECT RAISE(ABORT, 'actions cannot be changed');
+END;
+
+CREATE TRIGGER actions_no_delete BEFORE DELETE ON actions
+BEGIN
+  SELECT RAISE(ABORT, 'actions cannot be removed');
+END;
+
+CREATE TRIGGER actions_no_replace BEFORE INSERT ON actions
+WHEN EXISTS (SELECT 1 FROM actions WHERE run_id = NEW.run_id)
+BEGIN
+  SELECT RAISE(ABORT, 'this review already has an action');
+END;
 
 -- The history of everything that happened. Rows can be added but not changed or removed.
 CREATE TABLE audit_log (

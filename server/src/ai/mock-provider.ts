@@ -12,6 +12,7 @@ import {
   type RecommendationOutput,
   type RiskOutput,
   SERIOUS_IDENTITY_FIELDS,
+  unreadableDocuments,
 } from '@onboarding/shared';
 import {
   type CompletenessInput,
@@ -84,6 +85,14 @@ function answerCompleteness(input: CompletenessInput): CompletenessOutput {
         severity: 'warning',
         message: `The ${words(doc.type)} does not show an expiry date.`,
         evidence: [`documents.${doc.id}.expiryDate`],
+      }),
+    ),
+    ...unreadableDocuments(input).map(
+      (doc): Finding => ({
+        code: 'unreadable_document',
+        severity: 'warning',
+        message: `The ${words(doc.type)} (${doc.id}) does not show all the details it is needed for.`,
+        evidence: [`documents.${doc.id}`],
       }),
     ),
     ...missingInformation(input).map(
@@ -178,6 +187,14 @@ function answerRisk({ employment, riskIndicators }: RiskInput): RiskOutput {
           ? 'The country risk has not been checked.'
           : `The country risk is ${countryRisk}.`,
       evidence: ['riskIndicators.countryRisk'],
+    });
+  }
+  if (expectedMonthlyDeposits === null) {
+    findings.push({
+      code: 'deposits_unknown',
+      severity: 'warning',
+      message: 'The expected monthly deposits are not known.',
+      evidence: ['riskIndicators.expectedMonthlyDeposits'],
     });
   }
   const { annualIncome } = employment;

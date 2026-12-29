@@ -147,7 +147,7 @@ describe('a reviewer decision', () => {
     ['Sanctions hit', 'reject'],
   ] as const)('that differs (%s, %s) is refused without a reason', async (sample, outcome) => {
     const { orchestrator, getReview, id } = await waiting(sample);
-    for (const reason of ['', '   ']) {
+    for (const reason of ['', '   ', '\t\n', '\u200b', '\u2060', '\u3164', '...']) {
       expect(() => orchestrator.decide(id, { ...reviewer, outcome, reason })).toThrow(
         ReasonRequiredError,
       );
@@ -175,7 +175,60 @@ describe('a reviewer decision', () => {
   });
 });
 
+describe('reviewing a case again', () => {
+  it('never lets the system undo a rejection made by a person', async () => {
+    const { orchestrator, addCase, run } = setUp();
+    const caseId = addCase(sampleData());
+    const first = await run(caseId, 'human_approval');
+    orchestrator.decide(first.id, { ...reviewer, outcome: 'reject', reason: 'Suspected fraud' });
+
+    const second = await run(caseId, 'exception_only');
+    expect(second).toMatchObject({ state: 'awaiting_human', decision: null, action: null });
+    expect(second.recommendation?.rules.map((r) => r.id)).toEqual(['rejected_before']);
+  });
+
+  it('never opens a second account', async () => {
+    const { addCase, run } = setUp();
+    const caseId = addCase(sampleData());
+    expect((await run(caseId)).action).toBe('open_account');
+    const second = await run(caseId);
+    expect(second).toMatchObject({ state: 'completed', action: null });
+    expect(second.audit.map((entry) => entry.event)).toContain('action_skipped');
+  });
+});
+
 describe('workflow', () => {
+  it('uses the local date, so a document that expired yesterday is refused at 03:00', async () => {
+    const data = sampleData();
+    documentOf(data, 'identity_document').expiryDate = '2026-12-29';
+    const { review } = setUp({ now: new Date(2026, 11, 30, 3) });
+    expect((await review(data)).recommendation?.finalOutcome).toBe('refer');
+  });
+
+  it('survives a provider that throws at once after the time is up', async () => {
+    const provider: AiProvider = {
+      generate(_request, signal) {
+        signal.throwIfAborted();
+        throw new Error('down');
+      },
+    };
+    const settings = { workflowTimeoutMs: 20, agentTimeoutMs: 1000 };
+    const result = await setUp({ provider, settings, retryDelayMs: 30 }).review(sampleData());
+    expect(result.state).toBe('awaiting_human');
+  });
+
+  it('ignores agents that answer after the review was handed to a person', async () => {
+    const slow = new MockAiProvider(40);
+    const { orchestrator, addCase, getReview } = setUp({ provider: slow });
+    const { id, finished } = orchestrator.start(addCase(sampleData()), 'exception_only');
+    orchestrator.recoverInterrupted();
+    const decision = { ...reviewer, outcome: 'reject', reason: 'Checked by hand' } as const;
+    const decided = orchestrator.decide(id, decision);
+    await expect(finished).resolves.toBeUndefined();
+    expect(getReview(id)).toEqual(decided);
+    expect(decided.audit.filter((entry) => entry.event === 'agent_failed')).toHaveLength(3);
+  });
+
   it('saves every step in the audit log, in order', async () => {
     const review = await setUp().review(sampleData());
     const states = review.audit

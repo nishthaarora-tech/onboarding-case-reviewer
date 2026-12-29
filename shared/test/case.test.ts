@@ -39,9 +39,30 @@ describe('caseDataSchema', () => {
     expect(caseDataSchema.safeParse(realLookingEmail).success).toBe(false);
   });
 
-  it('refuses a date that does not exist', () => {
+  it.each(['1990-02-30', '2999-01-01'])('refuses the birth date %s', (dateOfBirth) => {
     const data = emptyCase();
-    data.customer.dateOfBirth = '1990-02-30';
+    data.customer.dateOfBirth = dateOfBirth;
+    expect(caseDataSchema.safeParse(data).success).toBe(false);
+  });
+
+  it('refuses a name made only of invisible characters', () => {
+    const data = emptyCase();
+    data.customer.fullName = '\u200b\u3164';
+    expect(caseDataSchema.safeParse(data).success).toBe(false);
+  });
+
+  it('refuses a document that expired before it was issued', () => {
+    const data = emptyCase();
+    data.documents.push({
+      id: 'd1',
+      type: 'identity_document',
+      holderName: null,
+      dateOfBirth: null,
+      idNumber: null,
+      address: null,
+      issueDate: '2020-01-01',
+      expiryDate: '2019-01-01',
+    });
     expect(caseDataSchema.safeParse(data).success).toBe(false);
   });
 

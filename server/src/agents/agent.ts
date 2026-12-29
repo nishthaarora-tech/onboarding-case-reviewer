@@ -50,10 +50,12 @@ export async function runAgent<Name extends AgentName, Input>(
   const input = agent.inputSchema.safeParse(rawInput);
   if (!input.success) throw new AgentError('invalid_input', z.prettifyError(input.error));
 
+  // Worked out before the AI is asked. The AI gets a copy, so it cannot touch the evidence.
+  const confidence = agent.measureConfidence(input.data);
   const { role, goal } = agentProfiles[agent.name];
   const answer = await askWithTimeout(
     provider,
-    { agent: agent.name, role, goal, input: input.data },
+    { agent: agent.name, role, goal, input: structuredClone(input.data) },
     signal,
   );
 
@@ -62,11 +64,7 @@ export async function runAgent<Name extends AgentName, Input>(
   const problem = agent.findProblem?.(output.data, input.data);
   if (problem) throw new AgentError('invalid_output', problem);
 
-  const result = {
-    agent: agent.name,
-    output: output.data,
-    confidence: agent.measureConfidence(input.data),
-  };
+  const result = { agent: agent.name, output: output.data, confidence };
   // TypeScript cannot link a generic Name to its member of the union; the schema above did.
   return result as AgentResult as ResultFor<Name>;
 }
@@ -77,14 +75,15 @@ async function askWithTimeout(
   request: Parameters<AiProvider['generate']>[0],
   signal: AbortSignal,
 ): Promise<unknown> {
+  const tooLong = () => new AgentError('timeout', 'The agent took too long to answer');
+  if (signal.aborted) throw tooLong();
   const stopped = Promise.withResolvers<never>();
-  const stop = () => stopped.reject(new AgentError('timeout', 'The agent took too long to answer'));
-  if (signal.aborted) stop();
+  const stop = () => stopped.reject(tooLong());
   signal.addEventListener('abort', stop, { once: true });
   try {
     return await Promise.race([stopped.promise, provider.generate(request, signal)]);
   } catch (error) {
-    if (signal.aborted) throw new AgentError('timeout', 'The agent took too long to answer');
+    if (signal.aborted) throw tooLong();
     if (error instanceof AgentError) throw error;
     const message = error instanceof Error ? error.message : 'Unknown error';
     throw new AgentError('provider_error', `The AI provider failed: ${message}`);

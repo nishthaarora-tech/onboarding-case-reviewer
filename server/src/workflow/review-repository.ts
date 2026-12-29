@@ -43,12 +43,14 @@ export class ReviewRepository {
   }
 
   startAgentRun(id: string, agent: AgentName, attempt: number, at: string): void {
-    this.#db
+    const result = this.#db
       .prepare(
         `INSERT INTO agent_runs (run_id, agent, attempt, status, started_at)
-         VALUES (?, ?, ?, 'running', ?)`,
+         SELECT id, ?, ?, 'running', ? FROM workflow_runs
+         WHERE id = ? AND state IN ('analysing', 'recommending')`,
       )
-      .run(id, agent, attempt, at);
+      .run(agent, attempt, at, id);
+    if (Number(result.changes) !== 1) throw new Error(`Review ${id} is not running agents`);
   }
 
   finishAgentRun(
@@ -62,12 +64,14 @@ export class ReviewRepository {
       'result' in outcome
         ? ['succeeded', JSON.stringify(outcome.result), null]
         : ['failed', null, outcome.error];
-    this.#db
+    const saved = this.#db
       .prepare(
         `UPDATE agent_runs SET status = ?, output_json = ?, error = ?, finished_at = ?
-         WHERE run_id = ? AND agent = ? AND attempt = ?`,
+         WHERE run_id = ? AND agent = ? AND attempt = ? AND status = 'running'`,
       )
       .run(status ?? null, output ?? null, error ?? null, at, id, agent, attempt);
+    // A late answer must not change a review that has already moved on.
+    if (Number(saved.changes) !== 1) throw new Error(`${agent} is no longer running in ${id}`);
   }
 
   saveRecommendation(id: string, recommendation: Recommendation, at: string): void {
@@ -187,6 +191,24 @@ export class ReviewRepository {
       .prepare("SELECT id FROM workflow_runs WHERE case_id = ? AND state <> 'completed'")
       .get(caseId);
     return row ? String(row['id']) : null;
+  }
+
+  rejectedByPerson(caseId: string): boolean {
+    return this.#hasEarlier(caseId, "d.outcome = 'reject' AND d.decided_by = 'human'");
+  }
+
+  accountIsOpen(caseId: string): boolean {
+    return this.#hasEarlier(caseId, "a.action = 'open_account'");
+  }
+
+  #hasEarlier(caseId: string, condition: string): boolean {
+    const row = this.#db
+      .prepare(
+        `SELECT 1 FROM workflow_runs r JOIN decisions d ON d.run_id = r.id
+         LEFT JOIN actions a ON a.run_id = r.id WHERE r.case_id = ? AND ${condition} LIMIT 1`,
+      )
+      .get(caseId);
+    return row !== undefined;
   }
 
   /** Reviews that were part-way through when the app stopped. */

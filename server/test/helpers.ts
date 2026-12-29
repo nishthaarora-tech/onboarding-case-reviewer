@@ -51,9 +51,13 @@ const mock = new MockAiProvider();
 export function setUp({
   provider = mock,
   settings = {},
+  now = new Date(`${TODAY}T10:00:00`),
+  retryDelayMs = 0,
 }: {
   provider?: AiProvider;
   settings?: Partial<AppConfig['workflow']>;
+  now?: Date;
+  retryDelayMs?: number;
 } = {}) {
   const db = openDatabase(':memory:');
   const cases = new CaseRepository(db);
@@ -64,8 +68,8 @@ export function setUp({
     reviews,
     provider,
     settings: { ...loadConfig({}).workflow, ...settings },
-    now: () => new Date(`${TODAY}T10:00:00Z`),
-    retryDelayMs: 0,
+    now: () => now,
+    retryDelayMs,
   });
 
   const addCase = (data: CaseData, simulatedFailure: SimulatedFailure | null = null): string => {

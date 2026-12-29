@@ -9,6 +9,7 @@ import {
   type Outcome,
   outcomeSchema,
   SERIOUS_IDENTITY_FIELDS,
+  unreadableDocuments,
 } from '@onboarding/shared';
 
 export interface RuleInput {
@@ -20,6 +21,8 @@ export interface RuleInput {
   readonly confidence: number | null;
   readonly minConfidence: number;
   readonly failedAgents: readonly AgentName[];
+  /** True if a person has rejected this case in an earlier review. */
+  readonly rejectedBefore: boolean;
 }
 
 interface Rule {
@@ -57,7 +60,12 @@ const RULES: readonly Rule[] = [
   {
     id: 'missing_evidence',
     check: ({ data }) => {
-      const missing = [...missingDocuments(data), ...missingInformation(data)];
+      const missing = [
+        ...missingDocuments(data),
+        ...missingInformation(data),
+        ...(data.riskIndicators.expectedMonthlyDeposits === null ? ['expected deposits'] : []),
+        ...unreadableDocuments(data).map((doc) => `details on ${doc.id}`),
+      ];
       return missing.length > 0 ? `Required evidence is missing: ${missing.join(', ')}.` : null;
     },
   },
@@ -74,6 +82,22 @@ const RULES: readonly Rule[] = [
       [r.sanctions, r.politicalExposure, r.adverseMedia, r.countryRisk].includes('not_screened')
         ? 'At least one risk screening has not been done.'
         : null,
+  },
+  {
+    id: 'other_risk',
+    check: ({ data }) => {
+      const risks = [
+        data.riskIndicators.adverseMedia === 'match' && 'bad press',
+        data.riskIndicators.countryRisk === 'high' && 'high country risk',
+        compareIdentity(data).address.result === 'mismatch' && 'address mismatch',
+      ].filter((risk) => risk !== false);
+      return risks.length > 0 ? `The case is not clean: ${risks.join(', ')}.` : null;
+    },
+  },
+  {
+    id: 'rejected_before',
+    check: ({ rejectedBefore }) =>
+      rejectedBefore ? 'A person rejected this case in an earlier review.' : null,
   },
   {
     id: 'agent_failed',

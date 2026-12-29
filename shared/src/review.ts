@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { agentResultSchema } from './agents.ts';
+import { hasVisibleText } from './text.ts';
 import {
   agentNameSchema,
   autonomyModeSchema,
@@ -54,7 +55,7 @@ export function needsReason(recommended: Outcome, decided: DecisionOutcome): boo
 /** What a reviewer sends. */
 export const reviewerDecisionSchema = z.strictObject({
   outcome: decisionOutcomeSchema,
-  reviewerName: z.string().trim().min(1, 'is required').max(100),
+  reviewerName: z.string().trim().max(100).refine(hasVisibleText, 'is required'),
   reason: z.string().trim().max(1000).default(''),
 });
 export type ReviewerDecision = z.infer<typeof reviewerDecisionSchema>;

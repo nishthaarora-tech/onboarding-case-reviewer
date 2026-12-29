@@ -13,6 +13,7 @@ function rulesFor(change: (data: CaseData) => void, input: Partial<RuleInput> = 
     confidence: 1,
     minConfidence: 0.8,
     failedAgents: [],
+    rejectedBefore: false,
     ...input,
   });
 }
@@ -28,6 +29,14 @@ const TRIGGERS: [string, string, (data: CaseData) => void, Partial<RuleInput>?][
   ['ID number mismatch', 'serious_identity_mismatch', (d) => { identityDocument(d).idNumber = 'FAKE-OTHER'; }],
   ['missing document', 'missing_evidence', (d) => { d.documents.pop(); }],
   ['missing information', 'missing_evidence', (d) => { d.employment.sourceOfFunds = null; }],
+  ['missing income', 'missing_evidence', (d) => { d.employment.annualIncome = null; }],
+  ['missing expected deposits', 'missing_evidence', (d) => { d.riskIndicators.expectedMonthlyDeposits = null; }],
+  ['proof of income that shows no name', 'missing_evidence', (d) => { documentOf(d, 'proof_of_income').holderName = null; }],
+  ['proof of address that shows no address', 'missing_evidence', (d) => { documentOf(d, 'proof_of_address').address = null; }],
+  ['bad press', 'other_risk', (d) => { d.riskIndicators.adverseMedia = 'match'; }],
+  ['high country risk', 'other_risk', (d) => { d.riskIndicators.countryRisk = 'high'; }],
+  ['address mismatch', 'other_risk', (d) => { if (d.address) d.address.city = 'Otherville'; }],
+  ['earlier rejection by a person', 'rejected_before', nothing, { rejectedBefore: true }],
   ['expired document', 'document_not_in_date', (d) => { identityDocument(d).expiryDate = '2026-12-28'; }],
   ['unknown expiry date', 'document_not_in_date', (d) => { identityDocument(d).expiryDate = null; }],
   ['skipped screening', 'screening_not_done', (d) => { d.riskIndicators.adverseMedia = 'not_screened'; }],

@@ -13,6 +13,7 @@ import {
   requiredInformation,
   riskOutputSchema,
   riskResultSchema,
+  unreadableDocuments,
 } from '@onboarding/shared';
 import { z } from 'zod';
 import type { AgentDefinition } from './agent.ts';
@@ -65,13 +66,24 @@ export const completenessAgent: AgentDefinition<'completeness', CompletenessInpu
   name: 'completeness',
   inputSchema: completenessInputSchema,
   outputSchema: completenessOutputSchema,
-  findProblem: findInventedEvidence,
+  findProblem: (output, input) => {
+    const invented = output.expiredDocumentIds.find(
+      (id) => !input.documents.some((doc) => doc.id === id),
+    );
+    return invented === undefined
+      ? findInventedEvidence(output, input)
+      : `The answer names a document that is not in the case: ${invented}`;
+  },
   measureConfidence: (input) => {
     const information = requiredInformation(input);
     const given = information.filter((item) => item.given).length;
+    const unreadable = unreadableDocuments(input);
     const usable = (type: (typeof REQUIRED_DOCUMENTS)[number]) =>
       input.documents.some(
-        (doc) => doc.type === type && documentStatus(doc, input.reviewDate) === 'valid',
+        (doc) =>
+          doc.type === type &&
+          !unreadable.includes(doc) &&
+          documentStatus(doc, input.reviewDate) === 'valid',
       );
     return scoreConfidence([
       check('Identity document, in date', 3, usable('identity_document')),

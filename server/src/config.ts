@@ -47,7 +47,10 @@ export function loadConfig(env: Record<string, string | undefined>): AppConfig {
   const values = result.data;
   return {
     port: values.PORT,
-    databasePath: path.resolve(REPO_ROOT, values.DATABASE_PATH),
+    databasePath:
+      values.DATABASE_PATH === ':memory:'
+        ? values.DATABASE_PATH
+        : path.resolve(REPO_ROOT, values.DATABASE_PATH),
     workflow: {
       maxAgentAttempts: values.MAX_AGENT_ATTEMPTS,
       agentTimeoutMs: values.AGENT_TIMEOUT_MS,

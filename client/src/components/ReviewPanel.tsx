@@ -43,7 +43,11 @@ function OutcomeSection({ review, expected }: { review: Review; expected: Expect
               : `by ${decision.reviewerName}`}
             .{decision.reason && ` Reason: ${decision.reason}`}
           </p>
-          {action && <p>Action carried out (simulated): {readable(action)}.</p>}
+          <p>
+            {action
+              ? `Action carried out (simulated): ${readable(action)}.`
+              : 'No action: the account was already open.'}
+          </p>
         </>
       )}
     </section>

@@ -7,6 +7,7 @@ import {
   type AutonomyMode,
   type CaseRecord,
   type Decision,
+  hasVisibleText,
   needsReason,
   type Outcome,
   type Recommendation,
@@ -105,7 +106,7 @@ export class Orchestrator {
       id,
       case: record,
       mode,
-      today: startedAt.slice(0, 10),
+      today: localDate(this.#now()),
       provider: record.simulatedFailure
         ? new FailingProvider(provider, record.simulatedFailure)
         : provider,
@@ -122,7 +123,12 @@ export class Orchestrator {
     } catch (error) {
       // Not an agent failure but a fault in our own code: a person takes over.
       console.error('Review stopped by an unexpected error:', error);
-      this.#handToPerson(progress.id, 'An unexpected error stopped this review.');
+      try {
+        this.#handToPerson(progress.id, 'An unexpected error stopped this review.');
+      } catch (secondError) {
+        // The review stays unfinished, and is handed over the next time the app starts.
+        console.error('The review could not be handed to a person:', secondError);
+      }
     }
   }
 
@@ -223,6 +229,7 @@ export class Orchestrator {
         confidence,
         minConfidence: settings.minAutoApproveConfidence,
         failedAgents: progress.failedAgents,
+        rejectedBefore: reviews.rejectedByPerson(progress.case.id),
       });
       const recommendation: Recommendation = {
         aiOutcome,
@@ -264,7 +271,7 @@ export class Orchestrator {
     }
     const { finalOutcome } = review.recommendation;
     const reason = input.reason.trim();
-    if (needsReason(finalOutcome, input.outcome) && reason === '') {
+    if (needsReason(finalOutcome, input.outcome) && !hasVisibleText(reason)) {
       throw new ReasonRequiredError(
         `The recommendation was "${finalOutcome}". Give a reason for deciding differently.`,
       );
@@ -299,8 +306,12 @@ export class Orchestrator {
       reason: decision.reason,
     });
     const action = ACTION_FOR[decision.outcome];
-    reviews.saveAction(review.id, action, this.#now().toISOString());
-    this.#audit(review, 'system', 'action_executed', { action, simulated: true });
+    if (action === 'open_account' && reviews.accountIsOpen(review.case.id)) {
+      this.#audit(review, 'system', 'action_skipped', { action, why: 'The account is already open' });
+    } else {
+      reviews.saveAction(review.id, action, this.#now().toISOString());
+      this.#audit(review, 'system', 'action_executed', { action, simulated: true });
+    }
     this.#moveTo(review, 'completed');
   }
 
@@ -315,13 +326,15 @@ export class Orchestrator {
   #handToPerson(id: string, why: string): void {
     const { db, reviews } = this.#deps;
     const review = reviews.get(id);
-    if (!review) return;
+    // Someone else may already have taken over.
+    if (!review || review.state === 'awaiting_human' || review.state === 'completed') return;
     const progress = { id, case: { id: review.caseId }, state: review.state };
     inTransaction(db, () => {
       const at = this.#now().toISOString();
       this.#audit(progress, 'orchestrator', 'review_interrupted', { why });
       for (const run of review.agentRuns.filter((r) => r.status === 'running')) {
         reviews.finishAgentRun(id, run.agent, run.attempt, { error: why }, at);
+        this.#audit(progress, run.agent, 'agent_failed', { attempt: run.attempt, error: why });
       }
       if (progress.state === 'received') this.#moveTo(progress, 'analysing');
       if (progress.state !== 'checking_rules') this.#moveTo(progress, 'checking_rules');
@@ -363,6 +376,12 @@ export class Orchestrator {
       this.#now().toISOString(),
     );
   }
+}
+
+/** The date where the bank is, not in UTC: a document expires at the end of the local day. */
+function localDate(now: Date): string {
+  const pad = (value: number) => String(value).padStart(2, '0');
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
 }
 
 function explain(output: RecommendationOutput | null): string[] {

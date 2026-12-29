@@ -46,8 +46,8 @@ const findings = z.array(findingSchema).max(50);
 export const completenessOutputSchema = z.strictObject({
   summary: sentence,
   findings,
-  missingDocuments: z.array(documentTypeSchema),
-  expiredDocumentIds: z.array(z.string()),
+  missingDocuments: z.array(documentTypeSchema).max(3),
+  expiredDocumentIds: z.array(z.string().max(200)).max(20),
 });
 export type CompletenessOutput = z.infer<typeof completenessOutputSchema>;
 

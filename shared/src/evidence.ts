@@ -35,6 +35,7 @@ export function requiredInformation(data: CompletenessData): { path: string; giv
     { path: 'identity.idNumber', given: identity.idNumber !== null },
     { path: 'address', given: address !== null },
     { path: 'employment.status', given: employment.status !== null },
+    { path: 'employment.annualIncome', given: employment.annualIncome !== null },
     { path: 'employment.sourceOfFunds', given: employment.sourceOfFunds !== null },
   ];
 }
@@ -49,6 +50,16 @@ export function missingDocuments(data: Pick<CaseData, 'documents'>): DocumentTyp
   return REQUIRED_DOCUMENTS.filter((type) => !data.documents.some((doc) => doc.type === type));
 }
 
+/** Documents that do not show the details they are needed for. */
+export function unreadableDocuments(data: Pick<CaseData, 'documents'>): CaseDocument[] {
+  return data.documents.filter(
+    (doc) =>
+      doc.holderName === null ||
+      (doc.type === 'identity_document' && (doc.dateOfBirth === null || doc.idNumber === null)) ||
+      (doc.type === 'proof_of_address' && doc.address === null),
+  );
+}
+
 export const IDENTITY_FIELDS = ['name', 'dateOfBirth', 'idNumber', 'address'] as const;
 export type IdentityField = (typeof IDENTITY_FIELDS)[number];
 /** A mismatch in one of these always needs a person. */
@@ -61,13 +72,13 @@ export interface IdentityComparison {
 }
 
 /**
- * Ignores letter case, Latin accents, punctuation and extra spaces. Only the Latin accent
- * marks are dropped: in scripts such as Hindi, similar marks are vowels that change the name.
+ * Ignores letter case, accents on Latin letters, punctuation and extra spaces. Marks in other
+ * scripts are kept, because there they can make a different letter: й and и, or Hindi vowels.
  */
 function normalise(value: string): string {
   return value
     .normalize('NFKD')
-    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/(\p{Script=Latin})[\u0300-\u036f]+/gu, '$1')
     .toLowerCase()
     .replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ')
     .trim();

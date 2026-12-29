@@ -1,11 +1,21 @@
 import { z } from 'zod';
+import { hasVisibleText } from './text.ts';
 import { agentNameSchema, outcomeSchema } from './workflow.ts';
 
-const text = z.string().trim().min(1).max(200);
+const text = z
+  .string()
+  .trim()
+  .max(200)
+  .refine(hasVisibleText, 'must contain at least one letter or number');
 const date = z.iso.date();
+/** One day is allowed for time zones that are already in tomorrow. */
+const pastDate = date.refine(
+  (value) => Date.parse(value) <= Date.now() + 24 * 60 * 60 * 1000,
+  'must not be in the future',
+);
 const countryCode = z.string().regex(/^[A-Z]{2}$/, 'must be a two-letter country code');
 
-// Two guards that keep real customer data out: anything not clearly fake is refused.
+// ID numbers and emails must be clearly fake, which keeps most real customer data out.
 const fakeIdNumber = z
   .string()
   .max(50)
@@ -30,16 +40,21 @@ export const documentTypeSchema = z.enum([
 export type DocumentType = z.infer<typeof documentTypeSchema>;
 
 /** What was read from a document. A null means the document does not show that detail. */
-export const caseDocumentSchema = z.strictObject({
-  id: text,
-  type: documentTypeSchema,
-  holderName: text.nullable(),
-  dateOfBirth: date.nullable(),
-  idNumber: fakeIdNumber.nullable(),
-  address: addressSchema.nullable(),
-  issueDate: date.nullable(),
-  expiryDate: date.nullable(),
-});
+export const caseDocumentSchema = z
+  .strictObject({
+    id: text,
+    type: documentTypeSchema,
+    holderName: text.nullable(),
+    dateOfBirth: pastDate.nullable(),
+    idNumber: fakeIdNumber.nullable(),
+    address: addressSchema.nullable(),
+    issueDate: pastDate.nullable(),
+    expiryDate: date.nullable(),
+  })
+  .refine((doc) => !doc.issueDate || !doc.expiryDate || doc.issueDate <= doc.expiryDate, {
+    path: ['expiryDate'],
+    message: 'must not be before the issue date',
+  });
 export type CaseDocument = z.infer<typeof caseDocumentSchema>;
 
 /** "not_screened" is separate from "clear", so a skipped check never looks like a pass. */
@@ -52,7 +67,7 @@ const screeningSchema = z.enum(['clear', 'match', 'not_screened']);
 export const caseDataSchema = z.strictObject({
   customer: z.strictObject({
     fullName: text.nullable(),
-    dateOfBirth: date.nullable(),
+    dateOfBirth: pastDate.nullable(),
     nationality: countryCode.nullable(),
     email: fakeEmail.nullable(),
   }),

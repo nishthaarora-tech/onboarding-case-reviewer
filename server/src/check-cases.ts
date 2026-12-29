@@ -9,13 +9,13 @@ import { ReviewRepository } from './workflow/review-repository.ts';
 
 // Runs every sample case in both modes and compares the results with what was expected.
 // It uses a temporary database, so saved reviews are not touched.
+const settings = readSettings();
 const rows = [];
 for (const mode of autonomyModeSchema.options) {
   const db = openDatabase(':memory:');
   const cases = new CaseRepository(db);
   const reviews = new ReviewRepository(db);
   const provider = new MockAiProvider();
-  const settings = loadConfig(process.env).workflow;
   const orchestrator = new Orchestrator({ db, cases, reviews, provider, settings });
   seedSamples(cases, new Date());
 
@@ -39,3 +39,12 @@ console.table(rows);
 const failed = rows.filter((row) => row.result !== 'pass').length;
 console.log(`${rows.length - failed} of ${rows.length} as expected`);
 if (failed > 0) process.exitCode = 1;
+
+function readSettings() {
+  try {
+    return loadConfig(process.env).workflow;
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : error);
+    process.exit(1);
+  }
+}

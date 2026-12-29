@@ -104,6 +104,26 @@ describe('confidence is calculated from the evidence', () => {
     await expect(review(sampleData(), boastful)).rejects.toMatchObject({ kind: 'invalid_output' });
   });
 
+  it('cannot be raised by an AI that changes the evidence it was given', async () => {
+    const data = sampleData();
+    Object.assign(documentOf(data, 'identity_document'), {
+      holderName: null,
+      dateOfBirth: null,
+      idNumber: null,
+    });
+    const tampering: AiProvider = {
+      async generate(request, abort) {
+        const answer = await mock.generate(request, abort);
+        if (request.agent === 'recommendation') {
+          const input = request.input as Record<string, { confidence: { score: number } }>;
+          for (const result of Object.values(input)) result.confidence.score = 1;
+        }
+        return answer;
+      },
+    };
+    expect((await review(data, tampering)).recommendation.confidence.score).toBe(0.1);
+  });
+
   it('is never rounded up to the threshold', () => {
     const almost = scoreConfidence([{ label: 'x', weight: 1, available: 0.7999 }]);
     expect(almost.score).toBe(0.79);
@@ -129,6 +149,20 @@ describe('runAgent', () => {
     await expect(
       runAgent(identityAgent, identityInput(), failing, AbortSignal.timeout(50)),
     ).rejects.toMatchObject({ kind: expected, retryable: true });
+  });
+
+  it('refuses an expired document that is not in the case', async () => {
+    const { riskIndicators: _unused, ...rest } = sampleData();
+    const inventive = new ScriptedProvider(mock, {
+      completeness: () => ({
+        summary: 'x',
+        findings: [],
+        missingDocuments: [],
+        expiredDocumentIds: ['doc-99'],
+      }),
+    });
+    const input = { ...rest, reviewDate: TODAY };
+    await expect(runAgent(completenessAgent, input, inventive, signal())).rejects.toThrow(/doc-99/);
   });
 
   it('refuses a finding that cites evidence which is not in the case', async () => {
