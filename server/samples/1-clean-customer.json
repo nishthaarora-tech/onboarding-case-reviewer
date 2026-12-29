@@ -1,0 +1,81 @@
+{
+  "id": "sample-1-clean-customer",
+  "name": "Clean customer",
+  "source": "sample",
+  "expected": {
+    "recommendation": "approve",
+    "inExceptionMode": "automatic_approval",
+    "reason": "Everything is present, matches and is low risk."
+  },
+  "simulatedFailure": null,
+  "data": {
+    "customer": {
+      "fullName": "Testa Placeholder",
+      "dateOfBirth": "1990-01-01",
+      "nationality": "XA",
+      "email": "testa@example.com"
+    },
+    "identity": {
+      "idType": "passport",
+      "idNumber": "FAKE-ID-0001",
+      "issuingCountry": "XA"
+    },
+    "address": {
+      "line1": "1 Example Street",
+      "city": "Testville",
+      "postcode": "TEST 001",
+      "country": "XA"
+    },
+    "employment": {
+      "status": "employed",
+      "employerName": "Placeholder Widgets Ltd",
+      "industry": "Office supplies",
+      "annualIncome": 42000,
+      "sourceOfFunds": "Salary"
+    },
+    "documents": [
+      {
+        "id": "doc-1",
+        "type": "identity_document",
+        "holderName": "Testa Placeholder",
+        "dateOfBirth": "1990-01-01",
+        "idNumber": "FAKE-ID-0001",
+        "address": null,
+        "issueDate": "2025-02-01",
+        "expiryDate": "2045-01-31"
+      },
+      {
+        "id": "doc-2",
+        "type": "proof_of_address",
+        "holderName": "Testa Placeholder",
+        "dateOfBirth": null,
+        "idNumber": null,
+        "address": {
+          "line1": "1 Example Street",
+          "city": "Testville",
+          "postcode": "TEST 001",
+          "country": "XA"
+        },
+        "issueDate": "2026-11-01",
+        "expiryDate": null
+      },
+      {
+        "id": "doc-3",
+        "type": "proof_of_income",
+        "holderName": "Testa Placeholder",
+        "dateOfBirth": null,
+        "idNumber": null,
+        "address": null,
+        "issueDate": "2026-11-30",
+        "expiryDate": null
+      }
+    ],
+    "riskIndicators": {
+      "sanctions": "clear",
+      "politicalExposure": "clear",
+      "adverseMedia": "clear",
+      "countryRisk": "low",
+      "expectedMonthlyDeposits": 3000
+    }
+  }
+}

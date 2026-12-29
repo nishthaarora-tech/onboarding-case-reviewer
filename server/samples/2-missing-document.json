@@ -1,0 +1,66 @@
+{
+  "id": "sample-2-missing-document",
+  "name": "Missing document",
+  "source": "sample",
+  "expected": {
+    "recommendation": "refer",
+    "inExceptionMode": "human_review",
+    "reason": "There is no proof of address."
+  },
+  "simulatedFailure": null,
+  "data": {
+    "customer": {
+      "fullName": "Mocky Exampleton",
+      "dateOfBirth": "1985-02-02",
+      "nationality": "XA",
+      "email": "mocky@example.com"
+    },
+    "identity": {
+      "idType": "passport",
+      "idNumber": "FAKE-ID-0002",
+      "issuingCountry": "XA"
+    },
+    "address": {
+      "line1": "2 Example Street",
+      "city": "Testville",
+      "postcode": "TEST 002",
+      "country": "XA"
+    },
+    "employment": {
+      "status": "employed",
+      "employerName": "Placeholder Widgets Ltd",
+      "industry": "Office supplies",
+      "annualIncome": 42000,
+      "sourceOfFunds": "Salary"
+    },
+    "documents": [
+      {
+        "id": "doc-1",
+        "type": "identity_document",
+        "holderName": "Mocky Exampleton",
+        "dateOfBirth": "1985-02-02",
+        "idNumber": "FAKE-ID-0002",
+        "address": null,
+        "issueDate": "2025-02-01",
+        "expiryDate": "2045-01-31"
+      },
+      {
+        "id": "doc-3",
+        "type": "proof_of_income",
+        "holderName": "Mocky Exampleton",
+        "dateOfBirth": null,
+        "idNumber": null,
+        "address": null,
+        "issueDate": "2026-11-30",
+        "expiryDate": null
+      }
+    ],
+    "riskIndicators": {
+      "sanctions": "clear",
+      "politicalExposure": "clear",
+      "adverseMedia": "clear",
+      "countryRisk": "low",
+      "expectedMonthlyDeposits": 3000
+    }
+  }
+}

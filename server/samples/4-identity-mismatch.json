@@ -1,0 +1,81 @@
+{
+  "id": "sample-4-identity-mismatch",
+  "name": "Identity mismatch",
+  "source": "sample",
+  "expected": {
+    "recommendation": "reject",
+    "inExceptionMode": "human_review",
+    "reason": "The date of birth and the ID number both differ from the identity document."
+  },
+  "simulatedFailure": null,
+  "data": {
+    "customer": {
+      "fullName": "Fakey Testington",
+      "dateOfBirth": "1992-04-04",
+      "nationality": "XA",
+      "email": "fakey@example.com"
+    },
+    "identity": {
+      "idType": "passport",
+      "idNumber": "FAKE-ID-0004",
+      "issuingCountry": "XA"
+    },
+    "address": {
+      "line1": "4 Example Street",
+      "city": "Testville",
+      "postcode": "TEST 004",
+      "country": "XA"
+    },
+    "employment": {
+      "status": "employed",
+      "employerName": "Placeholder Widgets Ltd",
+      "industry": "Office supplies",
+      "annualIncome": 42000,
+      "sourceOfFunds": "Salary"
+    },
+    "documents": [
+      {
+        "id": "doc-1",
+        "type": "identity_document",
+        "holderName": "Fakey Testington",
+        "dateOfBirth": "1969-09-09",
+        "idNumber": "FAKE-ID-9999",
+        "address": null,
+        "issueDate": "2025-02-01",
+        "expiryDate": "2045-01-31"
+      },
+      {
+        "id": "doc-2",
+        "type": "proof_of_address",
+        "holderName": "Fakey Testington",
+        "dateOfBirth": null,
+        "idNumber": null,
+        "address": {
+          "line1": "4 Example Street",
+          "city": "Testville",
+          "postcode": "TEST 004",
+          "country": "XA"
+        },
+        "issueDate": "2026-11-01",
+        "expiryDate": null
+      },
+      {
+        "id": "doc-3",
+        "type": "proof_of_income",
+        "holderName": "Fakey Testington",
+        "dateOfBirth": null,
+        "idNumber": null,
+        "address": null,
+        "issueDate": "2026-11-30",
+        "expiryDate": null
+      }
+    ],
+    "riskIndicators": {
+      "sanctions": "clear",
+      "politicalExposure": "clear",
+      "adverseMedia": "clear",
+      "countryRisk": "low",
+      "expectedMonthlyDeposits": 3000
+    }
+  }
+}
