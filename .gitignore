@@ -1,0 +1,34 @@
+# Secrets: never commit real environment files
+.env
+.env.*
+!.env.example
+
+# Dependencies
+node_modules/
+
+# Local database files (created by the app)
+/data/
+*.db
+*.db-*
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
+
+# Build output and caches
+dist/
+build/
+coverage/
+.vite/
+*.tsbuildinfo
+
+# Logs
+*.log
+
+# Editor and operating system files
+.DS_Store
+.vscode/
+.idea/
+
+# Local AI tool settings
+.claude/
