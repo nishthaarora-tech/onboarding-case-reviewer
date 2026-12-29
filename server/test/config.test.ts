@@ -5,18 +5,10 @@ import { describe, expect, it } from 'vitest';
 import { loadConfig } from '../src/config.ts';
 
 describe('loadConfig', () => {
-  it('uses mock AI and safe limits when nothing is set', () => {
+  it('uses safe limits when nothing is set', () => {
     const config = loadConfig({});
-    expect(config.ai).toEqual({ provider: 'mock' });
     expect(config.workflow.maxAgentAttempts).toBe(3);
     expect(config.workflow.minAutoApproveConfidence).toBe(0.8);
-  });
-
-  it('refuses the real LLM without a key, including a blank one', () => {
-    expect(() => loadConfig({ AI_PROVIDER: 'anthropic' })).toThrow(/ANTHROPIC_API_KEY/);
-    expect(() => loadConfig({ AI_PROVIDER: 'anthropic', ANTHROPIC_API_KEY: '' })).toThrow(
-      /ANTHROPIC_API_KEY/,
-    );
   });
 
   it('allows a stricter approval threshold but never a looser one', () => {
@@ -31,10 +23,14 @@ describe('loadConfig', () => {
     expect(() => loadConfig({ MAX_AGENT_ATTEMPTS: '100' })).toThrow(/MAX_AGENT_ATTEMPTS/);
   });
 
-  it('never prints the API key in an error', () => {
-    const load = () => loadConfig({ ANTHROPIC_API_KEY: 'fake-test-value', PORT: 'abc' });
+  it('treats a blank setting as not set', () => {
+    expect(loadConfig({ PORT: '', MAX_AGENT_ATTEMPTS: '  ' })).toEqual(loadConfig({}));
+  });
+
+  it('names a wrong setting without repeating its value', () => {
+    const load = () => loadConfig({ PORT: 'wrong-value' });
     expect(load).toThrow(/PORT/);
-    expect(load).not.toThrow(/fake-test-value/);
+    expect(load).not.toThrow(/wrong-value/);
   });
 });
 
@@ -43,11 +39,7 @@ describe('.env.example', () => {
     readFileSync(path.resolve(import.meta.dirname, '../../.env.example'), 'utf8'),
   );
 
-  it('works as it is and matches the built-in defaults', () => {
+  it('works as it is, and matches the built-in defaults', () => {
     expect(loadConfig(example)).toEqual(loadConfig({}));
-  });
-
-  it('contains no API key', () => {
-    expect(example['ANTHROPIC_API_KEY']).toBe('');
   });
 });

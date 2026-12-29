@@ -1,32 +1,23 @@
-import type { HealthResponse } from '@onboarding/shared';
 import { useEffect, useState } from 'react';
 import { getHealth } from './api.ts';
 
-type Connection =
-  | { state: 'checking' }
-  | { state: 'connected'; health: HealthResponse }
-  | { state: 'failed' };
+type Connection = 'checking' | 'connected' | 'failed';
 
-function describeConnection(connection: Connection): string {
-  switch (connection.state) {
-    case 'checking':
-      return 'Checking the server…';
-    case 'connected':
-      return `Server connected. AI provider: ${connection.health.aiProvider}`;
-    case 'failed':
-      return 'Cannot reach the server. Start it with "npm run dev".';
-  }
-}
+const MESSAGES: Record<Connection, string> = {
+  checking: 'Checking the server…',
+  connected: 'Server connected.',
+  failed: 'Cannot reach the server. Start it with "npm run dev".',
+};
 
 export function App() {
-  const [connection, setConnection] = useState<Connection>({ state: 'checking' });
+  const [connection, setConnection] = useState<Connection>('checking');
 
   useEffect(() => {
     const controller = new AbortController();
     getHealth(controller.signal)
-      .then((health) => setConnection({ state: 'connected', health }))
+      .then(() => setConnection('connected'))
       .catch(() => {
-        if (!controller.signal.aborted) setConnection({ state: 'failed' });
+        if (!controller.signal.aborted) setConnection('failed');
       });
     return () => controller.abort();
   }, []);
@@ -35,8 +26,8 @@ export function App() {
     <main>
       <h1>Onboarding Case Reviewer</h1>
       <p className="notice">Synthetic data only. Do not enter real customer details.</p>
-      <p role="status" className={`status status-${connection.state}`}>
-        {describeConnection(connection)}
+      <p role="status" className={`status status-${connection}`}>
+        {MESSAGES[connection]}
       </p>
     </main>
   );

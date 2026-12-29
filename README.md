@@ -3,8 +3,9 @@
 The goal: several AI agents check a bank onboarding case and work together to recommend
 Approve, Reject or Refer. **Synthetic data only.**
 
-**Status: Stage 2 of 6.** The project setup, case types, database and sample cases are built.
-The agents, workflow and review screens are not built yet.
+**Status: Stage 3 of 6.** The case types, database, sample cases and four agents are built. The
+agents run on mock AI and are used only by the tests so far. The workflow and review screens
+are not built yet.
 
 ## Setup
 
@@ -44,13 +45,14 @@ This table describes only what exists today. It is updated after each stage.
 | Area | Approach used | Alternatives | Why this one | Trade-off |
 |---|---|---|---|---|
 | Orchestration | Not built yet (Stage 4). Only the list of workflow states exists. | – | – | – |
-| Agent flow | Not built yet (Stages 3 and 4) | – | – | – |
-| Mock vs real AI | Only the setting exists. Mock is the default, and the real option will not start without a key. The AI itself comes in Stages 3 and 6. | Always use a real LLM | Anyone can run the project free and without a key | Mock AI will not show how a real model behaves |
+| Agent flow | Each agent has a role, goal, checked input, checked output and calculated confidence, and gets only the data it needs. Running them together comes in Stage 4. | One large agent that does everything | Small jobs are easier to test and explain | More hand-offs to define |
+| Mock vs real AI | Mock AI only. It follows set steps, so the same case always gets the same answer. Agents reach it through one small `AiProvider` interface. | A real LLM | Anyone can run the project free, without a key, and tests are repeatable | It does not show how a real model behaves |
 | Fixed safety rules | The rules engine comes in Stage 4. Today, settings cannot lower the approval threshold below 0.8. The database refuses an outcome more lenient than the AI's, and refuses an automatic rejection. | Check only in app code | A bug in the app cannot save an unsafe result | Some rules will live in two places |
-| Failure handling | Not built yet (Stage 4). One sample case is marked to fail on purpose. | – | – | – |
+| Failure handling | Not built yet (Stage 4). A wrapper can make one agent fail on purpose, with an error, a timeout or an incomplete answer. | – | – | – |
 | Autonomy modes | Not built yet (Stage 4). Only the two mode names exist. | – | – | – |
 | Recommendations vs actions | Three separate tables: recommendation, decision, action. An action needs a decision, and can happen only once. Nothing writes to them yet. | One table with a status column | Advice can never be mistaken for something that was done | More tables to join |
-| Typed outputs | Cases are checked with Zod when loaded, saved and read. Agent outputs come in Stage 3. | TypeScript types only | TypeScript cannot check real data while the app runs | A little extra work on each read |
+| Typed outputs | Zod checks every agent's input and output while the app runs. An answer is refused if a part is missing, or if it cites evidence that is not in the case. | TypeScript types only; free text | TypeScript cannot check real data while the app runs | A good answer in the wrong shape is refused too |
 | Database | SQLite, built into Node. Case details are stored as one JSON document. The review history has its own tables. | PostgreSQL; a table for every part of a case | Nothing extra to install, and a case is always read as a whole | Searching inside a case is harder, and only one process can write at a time |
 | Audit log | The table exists, and the database blocks changing, removing or replacing rows. Nothing writes to it yet. | A log file | It is stored with the data it describes | Someone with access to the file could still remove the protection |
+| Confidence | Calculated by our code, never by the AI: the share of needed evidence that is really there, with important evidence counting more. The recommendation takes the lowest of its three inputs. | Ask the AI how sure it is | The AI cannot talk its way past the limit | It measures how complete the evidence is, not the chance of being right |
 | Testing | Vitest. Database tests use a real in-memory SQLite and try to break each rule. | Fake the database | The real rules are tested, and it is still fast | The page has no tests yet |
