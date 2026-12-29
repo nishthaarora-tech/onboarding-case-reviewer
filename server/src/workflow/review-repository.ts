@@ -1,0 +1,194 @@
+import type { DatabaseSync, SQLOutputValue } from 'node:sqlite';
+import {
+  type Action,
+  type AgentName,
+  type AgentResult,
+  type AutonomyMode,
+  type Decision,
+  type Outcome,
+  type Recommendation,
+  type Review,
+  reviewSchema,
+  type WorkflowState,
+} from '@onboarding/shared';
+
+const json = (value: SQLOutputValue | undefined): unknown =>
+  typeof value === 'string' ? JSON.parse(value) : null;
+
+export interface ReviewSummary {
+  readonly id: string;
+  readonly caseId: string;
+  readonly state: WorkflowState;
+}
+
+/** All reads and writes for reviews. It stores facts and makes no decisions. */
+export class ReviewRepository {
+  readonly #db: DatabaseSync;
+
+  constructor(db: DatabaseSync) {
+    this.#db = db;
+  }
+
+  create(id: string, caseId: string, mode: AutonomyMode, at: string): void {
+    this.#db
+      .prepare(
+        `INSERT INTO workflow_runs (id, case_id, autonomy_mode, state, started_at)
+         VALUES (?, ?, ?, 'received', ?)`,
+      )
+      .run(id, caseId, mode, at);
+  }
+
+  setState(id: string, from: WorkflowState, to: WorkflowState, at: string): void {
+    const result = this.#db
+      .prepare('UPDATE workflow_runs SET state = ?, finished_at = ? WHERE id = ? AND state = ?')
+      .run(to, to === 'completed' ? at : null, id, from);
+    if (Number(result.changes) !== 1) throw new Error(`Review ${id} is no longer ${from}`);
+  }
+
+  startAgentRun(id: string, agent: AgentName, attempt: number, at: string): void {
+    this.#db
+      .prepare(
+        `INSERT INTO agent_runs (run_id, agent, attempt, status, started_at)
+         VALUES (?, ?, ?, 'running', ?)`,
+      )
+      .run(id, agent, attempt, at);
+  }
+
+  finishAgentRun(
+    id: string,
+    agent: AgentName,
+    attempt: number,
+    outcome: { result: AgentResult } | { error: string },
+    at: string,
+  ): void {
+    const [status, output, error] =
+      'result' in outcome
+        ? ['succeeded', JSON.stringify(outcome.result), null]
+        : ['failed', null, outcome.error];
+    this.#db
+      .prepare(
+        `UPDATE agent_runs SET status = ?, output_json = ?, error = ?, finished_at = ?
+         WHERE run_id = ? AND agent = ? AND attempt = ?`,
+      )
+      .run(status ?? null, output ?? null, error ?? null, at, id, agent, attempt);
+  }
+
+  saveRecommendation(id: string, recommendation: Recommendation, at: string): void {
+    const { aiOutcome, finalOutcome, confidence, reasons, rules } = recommendation;
+    this.#db
+      .prepare(
+        `INSERT INTO recommendations
+           (run_id, ai_outcome, final_outcome, confidence, reasons_json, rules_json, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(id, aiOutcome, finalOutcome, confidence, JSON.stringify(reasons), JSON.stringify(rules), at);
+  }
+
+  saveDecision(id: string, recommended: Outcome, decision: Decision): void {
+    const { outcome, decidedBy, reviewerName, reason, decidedAt } = decision;
+    this.#db
+      .prepare(
+        `INSERT INTO decisions
+           (run_id, recommended_outcome, outcome, decided_by, reviewer_name, reason, decided_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(id, recommended, outcome, decidedBy, reviewerName, reason, decidedAt);
+  }
+
+  saveAction(id: string, action: Action, at: string): void {
+    this.#db
+      .prepare('INSERT INTO actions (run_id, action, executed_at) VALUES (?, ?, ?)')
+      .run(id, action, at);
+  }
+
+  audit(
+    id: string,
+    caseId: string,
+    entry: { actor: string; event: string; details?: Record<string, unknown> },
+    at: string,
+  ): void {
+    this.#db
+      .prepare(
+        `INSERT INTO audit_log (case_id, run_id, actor, event, details_json, created_at)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+      )
+      .run(caseId, id, entry.actor, entry.event, JSON.stringify(entry.details ?? {}), at);
+  }
+
+  get(id: string): Review | null {
+    const run = this.#db.prepare('SELECT * FROM workflow_runs WHERE id = ?').get(id);
+    if (!run) return null;
+    const agentRuns = this.#db.prepare('SELECT * FROM agent_runs WHERE run_id = ? ORDER BY id').all(id);
+    const advice = this.#db.prepare('SELECT * FROM recommendations WHERE run_id = ?').get(id);
+    const decision = this.#db.prepare('SELECT * FROM decisions WHERE run_id = ?').get(id);
+    const action = this.#db.prepare('SELECT action FROM actions WHERE run_id = ?').get(id);
+    const audit = this.#db.prepare('SELECT * FROM audit_log WHERE run_id = ? ORDER BY id').all(id);
+
+    return reviewSchema.parse({
+      id: run['id'],
+      caseId: run['case_id'],
+      mode: run['autonomy_mode'],
+      state: run['state'],
+      startedAt: run['started_at'],
+      finishedAt: run['finished_at'],
+      agentRuns: agentRuns.map((row) => ({
+        agent: row['agent'],
+        attempt: row['attempt'],
+        status: row['status'],
+        result: json(row['output_json']),
+        error: row['error'],
+        startedAt: row['started_at'],
+        finishedAt: row['finished_at'],
+      })),
+      recommendation: advice
+        ? {
+            aiOutcome: advice['ai_outcome'],
+            finalOutcome: advice['final_outcome'],
+            confidence: advice['confidence'],
+            reasons: json(advice['reasons_json']),
+            rules: json(advice['rules_json']),
+          }
+        : null,
+      decision: decision
+        ? {
+            outcome: decision['outcome'],
+            decidedBy: decision['decided_by'],
+            reviewerName: decision['reviewer_name'],
+            reason: decision['reason'],
+            decidedAt: decision['decided_at'],
+          }
+        : null,
+      action: action?.['action'] ?? null,
+      audit: audit.map((row) => ({
+        id: row['id'],
+        actor: row['actor'],
+        event: row['event'],
+        details: json(row['details_json']),
+        at: row['created_at'],
+      })),
+    });
+  }
+
+  /** Newest first. */
+  idsForCase(caseId: string): string[] {
+    return this.#db
+      .prepare('SELECT id FROM workflow_runs WHERE case_id = ? ORDER BY started_at DESC, rowid DESC')
+      .all(caseId)
+      .map((row) => String(row['id']));
+  }
+
+  openReviewId(caseId: string): string | null {
+    const row = this.#db
+      .prepare("SELECT id FROM workflow_runs WHERE case_id = ? AND state <> 'completed'")
+      .get(caseId);
+    return row ? String(row['id']) : null;
+  }
+
+  /** Reviews that were part-way through when the app stopped. */
+  interruptedIds(): string[] {
+    return this.#db
+      .prepare("SELECT id FROM workflow_runs WHERE state NOT IN ('awaiting_human', 'completed')")
+      .all()
+      .map((row) => String(row['id']));
+  }
+}

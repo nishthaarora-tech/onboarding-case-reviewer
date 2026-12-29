@@ -24,6 +24,8 @@ CREATE TABLE workflow_runs (
   finished_at   TEXT
 ) STRICT;
 CREATE INDEX workflow_runs_by_case ON workflow_runs (case_id);
+-- A case cannot be under two unfinished reviews at once.
+CREATE UNIQUE INDEX one_open_run_per_case ON workflow_runs (case_id) WHERE state <> 'completed';
 
 -- One row for every attempt by every agent, including failed attempts.
 CREATE TABLE agent_runs (

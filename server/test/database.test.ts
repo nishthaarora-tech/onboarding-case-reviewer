@@ -17,18 +17,20 @@ let db: DatabaseSync;
 
 beforeEach(() => {
   db = openDatabase(':memory:');
-  db.prepare(
-    "INSERT INTO cases (id, name, source, data_json, created_at) VALUES ('c1', 'Test', 'upload', '{}', ?)",
-  ).run(NOW);
   addRun('r1');
 });
 
 afterEach(() => db.close());
 
-function addRun(id: string, mode = 'human_approval', state = 'received'): void {
+/** Each run gets its own case, because a case can have only one unfinished run. */
+function addRun(id: string, mode = 'human_approval', state = 'received', caseId = `case-${id}`) {
+  db.prepare(
+    `INSERT INTO cases (id, name, source, data_json, created_at)
+     VALUES (?, 'Test', 'upload', '{}', ?) ON CONFLICT DO NOTHING`,
+  ).run(caseId, NOW);
   db.prepare(
     'INSERT INTO workflow_runs (id, case_id, autonomy_mode, state, started_at) VALUES (?, ?, ?, ?, ?)',
-  ).run(id, 'c1', mode, state, NOW);
+  ).run(id, caseId, mode, state, NOW);
 }
 
 function recommend(ai: Outcome | null, final: Outcome): void {
@@ -67,6 +69,14 @@ describe('allowed values', () => {
     expect(() => addRun('bad-state', undefined, 'unknown')).toThrow(/CHECK/);
     expect(() => addRun('bad-mode', 'fully_automatic')).toThrow(/CHECK/);
     expect(() => addAgent.run('unknown', NOW)).toThrow(/CHECK/);
+  });
+});
+
+describe('workflow runs', () => {
+  it('allow only one unfinished run per case', () => {
+    expect(() => addRun('r2', undefined, 'received', 'case-r1')).toThrow(/UNIQUE/);
+    db.exec("UPDATE workflow_runs SET state = 'completed' WHERE id = 'r1'");
+    expect(() => addRun('r2', undefined, 'received', 'case-r1')).not.toThrow();
   });
 });
 
@@ -154,7 +164,7 @@ describe('audit log', () => {
       db
         .prepare(
           `${verb} INTO audit_log (id, case_id, run_id, actor, event, details_json, created_at)
-           VALUES (?, 'c1', 'r1', 'system', 'test', '{}', ?)`,
+           VALUES (?, 'case-r1', 'r1', 'system', 'test', '{}', ?)`,
         )
         .run(id, NOW);
     add('INSERT', null);

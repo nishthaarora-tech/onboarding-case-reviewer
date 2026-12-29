@@ -1,6 +1,12 @@
-import type { CaseData } from '@onboarding/shared';
+import type { AutonomyMode, CaseData, Review, SimulatedFailure } from '@onboarding/shared';
+import { MockAiProvider } from '../src/ai/mock-provider.ts';
 import type { AiProvider, AiRequest } from '../src/ai/provider.ts';
+import { type AppConfig, loadConfig } from '../src/config.ts';
+import { CaseRepository } from '../src/db/case-repository.ts';
+import { openDatabase } from '../src/db/database.ts';
 import { loadSamples } from '../src/samples.ts';
+import { Orchestrator } from '../src/workflow/orchestrator.ts';
+import { ReviewRepository } from '../src/workflow/review-repository.ts';
 
 export const TODAY = '2026-12-29';
 
@@ -37,4 +43,47 @@ export class ScriptedProvider implements AiProvider {
     const answer = this.#override[request.agent]?.(call);
     return answer === undefined ? this.#inner.generate(request, signal) : answer;
   }
+}
+
+const mock = new MockAiProvider();
+
+/** A real orchestrator on an in-memory database, with no pauses. */
+export function setUp({
+  provider = mock,
+  settings = {},
+}: {
+  provider?: AiProvider;
+  settings?: Partial<AppConfig['workflow']>;
+} = {}) {
+  const db = openDatabase(':memory:');
+  const cases = new CaseRepository(db);
+  const reviews = new ReviewRepository(db);
+  const orchestrator = new Orchestrator({
+    db,
+    cases,
+    reviews,
+    provider,
+    settings: { ...loadConfig({}).workflow, ...settings },
+    now: () => new Date(`${TODAY}T10:00:00Z`),
+    retryDelayMs: 0,
+  });
+
+  const addCase = (data: CaseData, simulatedFailure: SimulatedFailure | null = null): string => {
+    const id = `test-${cases.list().length + 1}`;
+    const record = { id, name: 'Test case', source: 'upload', expected: null } as const;
+    cases.add({ ...record, simulatedFailure, data }, new Date());
+    return id;
+  };
+  const getReview = (id: string): Review => {
+    const review = reviews.get(id);
+    if (!review) throw new Error('No review');
+    return review;
+  };
+  const run = async (caseId: string, mode: AutonomyMode = 'exception_only'): Promise<Review> => {
+    const { id, finished } = orchestrator.start(caseId, mode);
+    await finished;
+    return getReview(id);
+  };
+  const review = (data: CaseData, mode?: AutonomyMode) => run(addCase(data), mode);
+  return { db, cases, reviews, orchestrator, addCase, getReview, run, review };
 }

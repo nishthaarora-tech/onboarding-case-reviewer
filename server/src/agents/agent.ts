@@ -8,7 +8,12 @@ import {
 import { z } from 'zod';
 import type { AiProvider } from '../ai/provider.ts';
 
-export type AgentErrorKind = 'invalid_input' | 'provider_error' | 'timeout' | 'invalid_output';
+export type AgentErrorKind =
+  | 'invalid_input'
+  | 'provider_error'
+  | 'timeout'
+  | 'invalid_output'
+  | 'internal_error';
 
 export class AgentError extends Error {
   readonly kind: AgentErrorKind;
@@ -19,9 +24,9 @@ export class AgentError extends Error {
     this.kind = kind;
   }
 
-  /** Trying again cannot fix bad input. */
+  /** Trying again cannot fix bad input or a fault in our own code. */
   get retryable(): boolean {
-    return this.kind !== 'invalid_input';
+    return this.kind !== 'invalid_input' && this.kind !== 'internal_error';
   }
 }
 
